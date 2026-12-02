@@ -1,10 +1,10 @@
-const CACHE_NAME = "controle-alugueis-v347";
+const CACHE_NAME = "controle-alugueis-v348";
 
 const APP_SHELL = [
   "./index.html",
-  "./styles.css?v=347",
-  "./app.js?v=347",
-  "./energy-calculations.js?v=347",
+  "./styles.css?v=348",
+  "./app.js?v=348",
+  "./energy-calculations.js?v=348",
   "./manifest.json"
 ];
 

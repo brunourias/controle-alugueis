@@ -5230,6 +5230,18 @@ var historyRent = document.getElementById("historyRent");
         return null;
     }
 
+    // Último contrato conhecido, apenas para contextualizar uma unidade vaga
+    // no cabeçalho. A competência da grade continua sendo decidida somente por
+    // archivedContractForMonth, para nunca estender um contrato além do fim.
+    function latestArchivedContract(unit) {
+        if (!unit || !Array.isArray(unit.contractHistory)) return null;
+        return unit.contractHistory.slice().sort(function (left, right) {
+            var leftEnd = String(left && (left.endYm || contractMonthValue(left.endDate)) || "");
+            var rightEnd = String(right && (right.endYm || contractMonthValue(right.endDate)) || "");
+            return rightEnd.localeCompare(leftEnd);
+        })[0] || null;
+    }
+
 
     function energyPaidIndicator(unitId, month) {
         var reference = selectedYear + "-" + String(month + 1).padStart(2, "0");
@@ -5366,15 +5378,17 @@ var historyRent = document.getElementById("historyRent");
 						return (
 							'<td class="' +
 							(i === currentMonth ? "month-current" : "") +
-                            '"><div class="status-cell is-inactive"><div class="status-inactive" aria-label="Sem contrato"><span>Sem contrato</span></div>' + energyPaidIndicator(unit.id, i) + waterRateIndicator(unit.id, i) + '</div></td>'
+                            '"><div class="status-cell is-vacant"><div class="status-inactive" aria-label="Unidade vaga"><span>Unidade vaga</span></div>' + energyPaidIndicator(unit.id, i) + waterRateIndicator(unit.id, i) + '</div></td>'
 						);
 					}
 
 					if (!isActive(unit, i)) {
+						var historicalCell = archivedMonthCell(unit, i, currentMonth);
+						if (historicalCell) return historicalCell;
 						return (
 							'<td class="' +
 							(i === currentMonth ? "month-current" : "") +
-                            '"><div class="status-cell is-inactive"><div class="status-inactive" aria-label="Fora do período"><span>Fora do período</span></div>' + energyPaidIndicator(unit.id, i) + waterRateIndicator(unit.id, i) + '</div></td>'
+                            '"><div class="status-cell is-vacant"><div class="status-inactive" aria-label="Unidade vaga"><span>Unidade vaga</span></div>' + energyPaidIndicator(unit.id, i) + waterRateIndicator(unit.id, i) + '</div></td>'
 						);
 					}
 
@@ -5522,15 +5536,18 @@ var historyRent = document.getElementById("historyRent");
             var historicalMobileContract = isMobileNavigation()
                 ? archivedContractForMonth(unit, mobileMonthIndex)
                 : null;
+            var lastArchivedContract = !String(unit.tenantName || "").trim()
+                ? latestArchivedContract(unit)
+                : null;
             var displayTenantName = historicalMobileContract
                 ? String(historicalMobileContract.tenantName || "").trim()
-                : String(unit.tenantName || "").trim();
+                : String(unit.tenantName || "").trim() || String(lastArchivedContract && lastArchivedContract.tenantName || "").trim();
             var displayRent = historicalMobileContract
                 ? Math.max(0, Number(historicalMobileContract.rent) || 0)
-                : 0;
+                : Math.max(0, Number(lastArchivedContract && lastArchivedContract.rent) || 0);
             var displayDueDay = historicalMobileContract
                 ? Number(historicalMobileContract.dueDay)
-                : Number(unit.dueDay);
+                : Number(unit.dueDay || (lastArchivedContract && lastArchivedContract.dueDay));
             var hasCurrentContract = !!displayTenantName;
 
             var dueDay =
@@ -5549,12 +5566,12 @@ var historyRent = document.getElementById("historyRent");
                 : "";
 			var tenant = displayTenantName
 				? '<span class="tenant-name">' + escapeHtml(displayTenantName) + "</span>" +
-                  (historicalMobileContract ? '<span class="historical-contract-note">Contrato encerrado</span>' : recurrenceBadge)
+                  ((historicalMobileContract || lastArchivedContract) ? '<span class="historical-contract-note">Encerrado</span>' : recurrenceBadge)
 				: '<span class="tenant-name tenant-no-contract">Sem contrato ativo</span>';
 
             var now = new Date();
 
-			var currentRent = historicalMobileContract
+			var currentRent = historicalMobileContract || lastArchivedContract
 				? displayRent
 				: String(unit.tenantName || "").trim()
 				? rentForMonth(

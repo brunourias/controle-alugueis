@@ -386,6 +386,9 @@ assert.match(styles, /\.utility-history-delete\s*\{[\s\S]{0,180}min-height: 26px
 assert.match(app, /historicalMobileContract = isMobileNavigation\(\)/, "Unidades no celular deve recuperar o contrato histórico da competência selecionada");
 assert.match(app, /Contrato anterior de/, "Células históricas devem identificar o inquilino do contrato encerrado");
 assert.match(styles, /\.status-cell\.is-historical/, "Contrato histórico deve permanecer legível na grade móvel");
+assert.match(app, /function latestArchivedContract\(/, "Unidade vaga deve exibir o último contrato como contexto");
+assert.match(app, /aria-label="Unidade vaga"/, "Meses fora do contrato devem ser identificados como unidade vaga");
+assert.match(styles, /\.status-cell\.is-vacant/, "Unidade vaga deve permanecer legível na grade mensal");
 assert.match(app, /saveState\(\);\s*syncCriticalPaymentNow\(\);/, "Registro de pagamento deve enviar à nuvem logo após salvar localmente");
 assert.match(app, /var hideableCompletedMonths = completedMonths\.filter/, "Mês corrente concluído deve continuar visível na grade de unidades");
 assert.match(app, /return index !== currentMonth;/, "Ocultação de meses concluídos só deve ocorrer após a virada do mês");

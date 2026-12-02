@@ -7827,6 +7827,22 @@ button.energy-paid-indicator:focus-visible {
 .status-cell.is-historical .status-inactive span { color: #6c4b8c; font-size: .56rem; }
 .status-cell.is-historical .status-inactive small { margin-top: 2px; font-size: .48rem; font-weight: 700; }
 
+.status-cell.is-vacant .status-inactive {
+    min-width: 52px;
+    min-height: 42px;
+    border: 1px dashed #cbd8d5;
+    background: #f7faf9;
+    color: #6f8380;
+}
+.status-cell.is-vacant .status-inactive::before { content: none; }
+.status-cell.is-vacant .status-inactive span {
+    display: block;
+    color: #6f8380;
+    font-size: .56rem;
+    line-height: 1.1;
+    font-weight: 700;
+}
+
 .historical-contract-note {
     display: block;
     margin-top: 2px;
