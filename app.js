@@ -5536,9 +5536,7 @@ var historyRent = document.getElementById("historyRent");
             var historicalMobileContract = isMobileNavigation()
                 ? archivedContractForMonth(unit, mobileMonthIndex)
                 : null;
-            var lastArchivedContract = !String(unit.tenantName || "").trim()
-                ? latestArchivedContract(unit)
-                : null;
+            var lastArchivedContract = null;
             var displayTenantName = historicalMobileContract
                 ? String(historicalMobileContract.tenantName || "").trim()
                 : String(unit.tenantName || "").trim() || String(lastArchivedContract && lastArchivedContract.tenantName || "").trim();
@@ -10298,7 +10296,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         var startDate = unitStartYm.value || unit.startDate || null;
         var endDate = rescission && isValidDateValue(rescission.exitDate)
             ? rescission.exitDate
-            : unitEndYm.value || localDateValue(new Date());
+            : localDateValue(new Date());
 
         var archivedContract = {
             id: newContractHistoryId(),
@@ -10862,13 +10860,30 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
                 '<div class="contract-timeline-details"><span class="contract-rent">' +
                 money(Number(contract.rent) || 0) + ' / mês</span>' + summary + '</div>' +
                 '<div class="contract-history-actions"><button class="btn btn-ghost" type="button" data-history-installments="' + index +
-                '">Ver parcelas</button><button class="btn btn-ghost" type="button" data-history-reactivate="' + index +
+                '">Ver parcelas</button><button class="btn btn-ghost" type="button" data-history-end-date="' + index + '">Corrigir saída</button><button class="btn btn-ghost" type="button" data-history-reactivate="' + index +
                 '">Reativar</button><button class="btn btn-danger" type="button" data-history-remove="' + index + '">Remover</button></div></article>';
         }).join("");
         contractHistoryList.innerHTML = cards ? '<div class="contract-timeline">' + cards + '</div>' :
             '<p class="rent-changes-empty">Nenhum contrato encerrado registrado.</p>';
         contractHistoryList.querySelectorAll("[data-history-installments]").forEach(function (button) {
             button.addEventListener("click", function () { openContractInstallments(Number(button.dataset.historyInstallments)); });
+        });
+        contractHistoryList.querySelectorAll("[data-history-end-date]").forEach(function (button) {
+            button.addEventListener("click", function () {
+                if (!requireWorkspacePermission("manageContracts") || !unit) return;
+                var contract = pendingContractHistory[Number(button.dataset.historyEndDate)];
+                if (!contract) return;
+                var value = window.prompt("Informe a data real de saída (DD/MM/AAAA):", formatTimelineDate(resolveHistoryDate(contract, "end", true)));
+                if (value === null) return;
+                var match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+                var date = match ? match[3] + "-" + match[2] + "-" + match[1] : "";
+                if (!isValidDateValue(date) || (contract.startDate && date < contract.startDate)) { notifyUser("Informe uma data válida posterior ao início do contrato."); return; }
+                createVersionedBackup("Correção da saída do contrato", unit.name + " · " + contract.tenantName);
+                contract.endDate = date; contract.endYm = date.slice(0, 7);
+                unit.contractHistory = serializeContractHistory(pendingContractHistory);
+                recordOperation("Data de saída corrigida", unit.name + " · " + contract.tenantName);
+                saveState(); renderContractHistory(); render();
+            });
         });
         contractHistoryList.querySelectorAll("[data-history-reactivate]").forEach(function (button) {
             button.addEventListener("click", function () { reactivateHistoricalContract(Number(button.dataset.historyReactivate)); });
