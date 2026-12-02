@@ -383,7 +383,8 @@ assert.match(index, /id="mobileMonthToolbar"/, "Unidades deve oferecer navegaç�
 assert.match(app, /data-mobile-month-step/, "A navegação móvel deve permitir avançar e voltar meses");
 assert.match(app, /if \(isMobileNavigation\(\)\) renderedMonthIndexes = \[mobileMonthIndex\]/, "A grade móvel deve exibir a competência selecionada");
 assert.match(styles, /\.utility-history-delete\s*\{[\s\S]{0,180}min-height: 26px/, "Excluir mês deve ser uma ação compacta no histórico");
-assert.match(app, /historicalMobileContract = isMobileNavigation\(\)/, "Unidades no celular deve recuperar o contrato histórico da competência selecionada");
+assert.match(app, /historicalMobileContract = isMobileNavigation\(\) && !isActive\(unit, mobileMonthIndex\)/, "O contrato atual tem prioridade na identificação quando há sobreposição");
+assert.match(app, /contract-overlap-notice/, "Uma competência com dois contratos deve indicar o contrato anterior sem atribuir pagamentos automaticamente");
 assert.match(app, /Contrato anterior de/, "Células históricas devem identificar o inquilino do contrato encerrado");
 assert.match(styles, /\.status-cell\.is-historical/, "Contrato histórico deve permanecer legível na grade móvel");
 assert.match(app, /function latestArchivedContract\(/, "Unidade vaga deve exibir o último contrato como contexto");

@@ -5493,6 +5493,10 @@ var historyRent = document.getElementById("historyRent");
                     var secondaryActions = hasSecondaryActions
                         ? '<div class="cell-payment-actions">' + adjustPayment + receipt + '</div>'
                         : "";
+                    var overlappingContract = archivedContractForMonth(unit, i);
+                    var overlapNotice = overlappingContract
+                        ? '<span class="contract-overlap-notice">Também: ' + escapeHtml(overlappingContract.tenantName || "contrato anterior") + ' · encerrado. Confira as parcelas no histórico.</span>'
+                        : "";
 
                     return (
                         '<td class="payment-month-cell ' +
@@ -5526,6 +5530,7 @@ var historyRent = document.getElementById("historyRent");
                         secondaryActions +
                         energyIndicator +
                         waterIndicator +
+                        overlapNotice +
 
                         "</div>" +
                         "</td>"
@@ -5533,7 +5538,7 @@ var historyRent = document.getElementById("historyRent");
                 })
                 .join("");
 
-            var historicalMobileContract = isMobileNavigation()
+            var historicalMobileContract = isMobileNavigation() && !isActive(unit, mobileMonthIndex)
                 ? archivedContractForMonth(unit, mobileMonthIndex)
                 : null;
             var lastArchivedContract = null;
