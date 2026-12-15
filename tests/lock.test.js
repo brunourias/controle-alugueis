@@ -28,6 +28,10 @@ function submitPin(pin) {
   document.getElementById("unlockForm").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 
+function lockScreen() {
+  return document.getElementById("lockScreen");
+}
+
 function lockError() {
   return document.getElementById("lockError").textContent;
 }
@@ -57,10 +61,34 @@ describe("lock screen", () => {
   it("renders straight away when no pin is configured", async () => {
     await bootApp(stateWithUnit());
     expect(renderedUnits()).toBe(1);
+    expect(lockScreen().hidden).toBe(true);
+    expect(document.querySelector("main").hasAttribute("inert")).toBe(false);
   });
 
-  it("keeps the data hidden until a pin is verified", async () => {
+  it("shows and focuses the lock screen while keeping the app inaccessible", async () => {
     await bootApp(stateWithUnit(), await lockConfigFor("1234"));
+    expect(lockScreen().hidden).toBe(false);
+    expect(document.activeElement).toBe(document.getElementById("unlockPin"));
+    expect(document.querySelector("header").hasAttribute("inert")).toBe(true);
+    expect(document.querySelector("main").hasAttribute("inert")).toBe(true);
+    expect(renderedUnits()).toBe(0);
+  });
+
+  it("does not render protected data through background events while locked", async () => {
+    await bootApp(stateWithUnit(), await lockConfigFor("1234"));
+    click("nextYear");
+    expect(lockScreen().hidden).toBe(false);
+    expect(renderedUnits()).toBe(0);
+  });
+
+  it("shows the error and remains locked when secure crypto is unavailable", async () => {
+    const config = await lockConfigFor("1234");
+    const unavailableCrypto = {};
+    vi.stubGlobal("crypto", unavailableCrypto);
+    window.crypto = unavailableCrypto;
+    await bootApp(stateWithUnit(), config);
+    expect(lockScreen().hidden).toBe(false);
+    expect(lockError()).toBe("Este navegador não oferece criptografia segura para desbloquear.");
     expect(renderedUnits()).toBe(0);
   });
 
@@ -68,6 +96,7 @@ describe("lock screen", () => {
     await bootApp(stateWithUnit(), await lockConfigFor("1234"));
     submitPin("12");
     await vi.waitFor(() => expect(lockError()).toBe("Digite um PIN numérico com pelo menos 4 dígitos."));
+    expect(lockScreen().hidden).toBe(false);
     expect(renderedUnits()).toBe(0);
   });
 
@@ -75,14 +104,22 @@ describe("lock screen", () => {
     await bootApp(stateWithUnit(), await lockConfigFor("1234"));
     submitPin("9999");
     await vi.waitFor(() => expect(lockError()).toBe("PIN incorreto. Tente novamente."));
+    expect(lockScreen().hidden).toBe(false);
     expect(renderedUnits()).toBe(0);
   });
 
   it("unlocks and renders the app with the right pin", async () => {
     await bootApp(stateWithUnit(), await lockConfigFor("1234"));
+    expect(lockScreen().hidden).toBe(false);
+    submitPin("9999");
+    await vi.waitFor(() => expect(lockError()).toBe("PIN incorreto. Tente novamente."));
     submitPin("1234");
     await vi.waitFor(() => expect(renderedUnits()).toBe(1));
-    expect(document.getElementById("lockScreen").hidden).toBe(true);
+    expect(lockScreen().hidden).toBe(true);
+    expect(document.querySelector("header").hasAttribute("inert")).toBe(false);
+    expect(document.querySelector("main").hasAttribute("inert")).toBe(false);
+    expect(document.getElementById("unlockPin").value).toBe("");
+    expect(lockError()).toBe("");
   });
 
   it("ignores an unusable lock configuration", async () => {
@@ -93,8 +130,9 @@ describe("lock screen", () => {
 
 describe("pin management", () => {
   async function unlock(pin) {
+    expect(lockScreen().hidden).toBe(false);
     submitPin(pin);
-    await vi.waitFor(() => expect(document.getElementById("lockScreen").hidden).toBe(true));
+    await vi.waitFor(() => expect(lockScreen().hidden).toBe(true));
   }
 
   it("stores a salted hash instead of the pin itself", async () => {
