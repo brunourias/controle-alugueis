@@ -188,9 +188,18 @@ function randomBytes(length) {
   return bytes;
 }
 
+function setAppLocked(locked) {
+  lockScreen.hidden = !locked;
+  appUnlocked = !locked;
+  document.querySelectorAll("body > header, body > main, body > .modal-backdrop").forEach(function (element) {
+    element.toggleAttribute("inert", locked);
+  });
+}
+
 function hideLockScreen() {
-  lockScreen.hidden = true;
-  appUnlocked = true;
+  setAppLocked(false);
+  unlockPin.value = "";
+  showLockError("");
 }
 
 function showLockError(message) {
@@ -263,6 +272,7 @@ async function initializeLock() {
     render();
     return;
   }
+  setAppLocked(true);
   if (!hasSubtleCrypto()) {
     showLockError("Este navegador não oferece criptografia segura para desbloquear.");
     return;
@@ -412,6 +422,7 @@ function tenantActions(unit) {
 }
 
 function render() {
+  if (!appUnlocked) return;
   if (tableWrap.scrollLeft > 0) lastGridScrollLeft = tableWrap.scrollLeft;
 //--------------------------------------------------------------------------------------------
 document.getElementById("yearLabel").textContent = selectedYear;
