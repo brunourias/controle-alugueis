@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#103e3b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Meu Aluguel · Portal do Inquilino</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="192.png">
+  <link rel="stylesheet" href="portal.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand-mark" href="./" aria-label="Meu Aluguel">⌂</a>
+    <div class="brand-copy"><strong>Meu Aluguel</strong><small>Portal do inquilino</small></div>
+    <span class="environment-tag">EMULADOR LOCAL</span>
+    <button id="installButton" class="install-button" type="button" hidden>Instalar</button>
+  </header>
+  <div id="environmentNotice" class="environment-notice">Ambiente local de validação. Os dados vêm somente do Firebase Emulator; nenhuma informação de produção é usada.</div>
+  <main id="app" aria-live="polite"><section class="loading-card">Carregando o portal…</section></main>
+  <nav id="nav" aria-label="Navegação principal" hidden></nav>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <script src="tenant-invitations.js"></script>
+  <script src="portal.js"></script>
+</body>
+</html>

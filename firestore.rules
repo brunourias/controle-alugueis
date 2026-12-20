@@ -147,6 +147,41 @@ service cloud.firestore {
         value == "finance" || value == "viewer";
     }
 
+    // Tenant portal records are intentionally separate from administrative
+    // workspace documents. A unit only opts into an invitation when the owner
+    // has explicitly stamped the currently authorized contract id on it.
+    function currentPortalContract(workspaceId, unitId, contractId, email) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.tenantPortalContractId == contractId &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.currentContractId == contractId &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.tenantPortalEnabled == true &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.tenantEmail == email &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.tenantName is string;
+    }
+
+    function invitationStillCurrent(invite) {
+      return currentPortalContract(invite.workspaceId, invite.unitId, invite.contractId, invite.email);
+    }
+
+    function currentPortalContractAfter(workspaceId, unitId, contractId, email) {
+      return existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)) &&
+        getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.tenantPortalContractId == contractId &&
+        getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.currentContractId == contractId &&
+        getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.tenantPortalEnabled == true &&
+        getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/units/$(unitId)).data.tenantEmail == email;
+    }
+
+    function tenantAccessPath(uid, contractId) {
+      return /databases/$(database)/documents/tenantAccess/$(uid)/contracts/$(contractId);
+    }
+
+    function activeTenantRequestAccess(requestData) {
+      return exists(tenantAccessPath(request.auth.uid, requestData.contractId)) &&
+        get(tenantAccessPath(request.auth.uid, requestData.contractId)).data.active == true &&
+        get(tenantAccessPath(request.auth.uid, requestData.contractId)).data.unitId == requestData.unitId &&
+        get(tenantAccessPath(request.auth.uid, requestData.contractId)).data.workspaceId == requestData.workspaceId;
+    }
+
     // Solicitação de acesso: a própria conta cria e lê somente a sua;
     // apenas a administração global lista, aprova ou recusa.
     // Catálogo, assinaturas e auditoria são exclusivos da administração global.
@@ -186,6 +221,175 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.acceptedWorkspaceId)/invites/$(request.resource.data.acceptedInviteId)).data.acceptedBy == userId &&
           get(/databases/$(database)/documents/workspaces/$(request.resource.data.acceptedWorkspaceId)/invites/$(request.resource.data.acceptedInviteId)).data.email == request.auth.token.email);
       allow update: if (approvedAccount() && request.auth.uid == userId) || platformAdmin();
+    }
+
+    // Administrative invitation documents contain only the minimum data
+    // needed for activation. They are never readable by another email.
+    match /tenantInvitations/{invitationId} {
+      allow create: if signedIn() &&
+        request.resource.data.keys().hasOnly(["ownerId", "workspaceId", "unitId", "contractId", "email", "createdBy", "createdAt", "expiresAt", "status", "tenantUid"]) &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.ownerId is string &&
+        contractManager(request.resource.data.workspaceId) &&
+        request.resource.data.unitId is string &&
+        request.resource.data.contractId is string &&
+        request.resource.data.email is string &&
+        request.resource.data.status == "pending" &&
+        request.resource.data.tenantUid == null &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.expiresAt > request.time &&
+        request.resource.data.expiresAt <= request.time + duration.value(72, "h") &&
+        request.resource.data.ownerId == get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.ownerId &&
+        invitationStillCurrent(request.resource.data);
+      allow get: if signedIn() && (
+        (resource.data.status == "pending" && resource.data.expiresAt > request.time &&
+          resource.data.email == request.auth.token.email && request.auth.token.email_verified == true &&
+          invitationStillCurrent(resource.data)) ||
+        // An expired token may be inspected by its verified target e-mail so
+        // the PWA can explain expiry; it still cannot be accepted.
+        (resource.data.status == "pending" && resource.data.expiresAt <= request.time &&
+          resource.data.email == request.auth.token.email && request.auth.token.email_verified == true) ||
+        (resource.data.createdBy == request.auth.uid && contractManager(resource.data.workspaceId))
+      );
+      allow list: if signedIn() && contractManager(resource.data.workspaceId);
+      allow update: if signedIn() && (
+        // Owner can revoke/reissue, but cannot alter the identity tuple.
+        (contractManager(resource.data.workspaceId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "revokedAt"]) &&
+          request.resource.data.status == "revoked") ||
+        // One atomic accept: status transition and matching access row must be
+        // committed together. Immutable binding prevents retargeting a token.
+        (resource.data.status == "pending" && resource.data.expiresAt > request.time &&
+          resource.data.email == request.auth.token.email && request.auth.token.email_verified == true &&
+          invitationStillCurrent(resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "tenantUid", "acceptedAt"]) &&
+          request.resource.data.status == "accepted" && request.resource.data.tenantUid == request.auth.uid &&
+          request.resource.data.acceptedAt == request.time &&
+          existsAfter(tenantAccessPath(request.auth.uid, resource.data.contractId)) &&
+          getAfter(tenantAccessPath(request.auth.uid, resource.data.contractId)).data.invitationId == invitationId &&
+          existsAfter(/databases/$(database)/documents/tenantViews/$(resource.data.contractId)) &&
+          getAfter(/databases/$(database)/documents/tenantViews/$(resource.data.contractId)).data.tenantUid == request.auth.uid)
+      );
+      allow delete: if signedIn() && contractManager(resource.data.workspaceId);
+    }
+
+    match /tenantAccess/{uid}/contracts/{contractId} {
+      allow get, list: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(["uid", "email", "ownerId", "workspaceId", "unitId", "contractId", "invitationId", "active", "createdAt"]) &&
+        request.resource.data.uid == uid && request.resource.data.contractId == contractId &&
+        request.resource.data.active == true && request.resource.data.email == request.auth.token.email &&
+        request.resource.data.invitationId is string &&
+        exists(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)) &&
+        getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.status == "accepted" &&
+        getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.tenantUid == uid &&
+        getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.contractId == contractId &&
+        getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.email == request.auth.token.email &&
+        invitationStillCurrent(getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data) &&
+        request.resource.data.workspaceId == getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.workspaceId &&
+        request.resource.data.unitId == getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.unitId &&
+        request.resource.data.ownerId == getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.ownerId &&
+        existsAfter(/databases/$(database)/documents/tenantViews/$(contractId)) &&
+        getAfter(/databases/$(database)/documents/tenantViews/$(contractId)).data.tenantUid == uid &&
+        getAfter(/databases/$(database)/documents/tenantViews/$(contractId)).data.enabled == true;
+      // A tenant cannot change its own claims or revive a revoked access.
+      allow update: if signedIn() && (
+        (contractManager(resource.data.workspaceId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(["active", "revokedAt", "revokedBy"]) &&
+          request.resource.data.active == false && request.resource.data.revokedBy == request.auth.uid) ||
+        (request.auth.uid == uid && resource.data.active == false && request.resource.data.active == true &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(["uid", "email", "ownerId", "workspaceId", "unitId", "contractId", "invitationId", "active", "createdAt", "revokedAt", "revokedBy"]) &&
+          request.resource.data.uid == uid && request.resource.data.contractId == contractId &&
+          request.resource.data.email == request.auth.token.email &&
+          request.resource.data.invitationId != resource.data.invitationId &&
+          existsAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)) &&
+          getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.status == "accepted" &&
+          getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.tenantUid == uid &&
+          getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data.contractId == contractId &&
+          invitationStillCurrent(getAfter(/databases/$(database)/documents/tenantInvitations/$(request.resource.data.invitationId)).data) &&
+          existsAfter(/databases/$(database)/documents/tenantViews/$(contractId)) &&
+          getAfter(/databases/$(database)/documents/tenantViews/$(contractId)).data.tenantUid == uid &&
+          getAfter(/databases/$(database)/documents/tenantViews/$(contractId)).data.enabled == true)
+      );
+      allow delete: if false;
+    }
+
+    match /tenantViews/{contractId} {
+      // A signed-in user may probe a missing document id, which returns no
+      // data; this lets an owner check whether a projection exists before
+      // enabling the portal without exposing any existing tenant projection.
+      allow get: if signedIn() && !exists(/databases/$(database)/documents/tenantViews/$(contractId)) ||
+        (signedIn() && (
+        contractManager(resource.data.workspaceId) ||
+        (resource.data.enabled == true && resource.data.tenantUid == request.auth.uid &&
+          currentPortalContract(resource.data.workspaceId, resource.data.unitId, contractId, resource.data.tenantEmail) &&
+          exists(tenantAccessPath(request.auth.uid, contractId)) &&
+          get(tenantAccessPath(request.auth.uid, contractId)).data.active == true &&
+          get(tenantAccessPath(request.auth.uid, contractId)).data.unitId == resource.data.unitId &&
+          get(tenantAccessPath(request.auth.uid, contractId)).data.workspaceId == resource.data.workspaceId)
+      ));
+      allow list: if false;
+      allow create: if signedIn() && contractManager(request.resource.data.workspaceId) &&
+        request.resource.data.contractId == contractId &&
+        request.resource.data.keys().hasOnly(["ownerId", "workspaceId", "unitId", "contractId", "tenantUid", "enabled", "propertyName", "unitName", "tenantName", "tenantEmail", "rent", "dueDay", "startDate", "endDate", "installments", "utilities", "notices", "pix", "updatedAt", "joinedAt"]) &&
+        request.resource.data.ownerId == get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.ownerId &&
+        (request.resource.data.enabled == false || currentPortalContractAfter(request.resource.data.workspaceId, request.resource.data.unitId, contractId, request.resource.data.tenantEmail));
+      allow update: if signedIn() && (
+        (contractManager(resource.data.workspaceId) &&
+          request.resource.data.contractId == contractId &&
+          request.resource.data.keys().hasOnly(["ownerId", "workspaceId", "unitId", "contractId", "tenantUid", "enabled", "propertyName", "unitName", "tenantName", "tenantEmail", "rent", "dueDay", "startDate", "endDate", "installments", "utilities", "notices", "pix", "updatedAt", "joinedAt"]) &&
+          request.resource.data.ownerId == resource.data.ownerId &&
+          (request.resource.data.enabled == false || currentPortalContractAfter(request.resource.data.workspaceId, request.resource.data.unitId, contractId, request.resource.data.tenantEmail))) ||
+        (resource.data.enabled == true && resource.data.tenantUid == null &&
+          request.resource.data.tenantUid == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(["tenantUid", "joinedAt"]) &&
+          currentPortalContract(resource.data.workspaceId, resource.data.unitId, contractId, resource.data.tenantEmail) &&
+          existsAfter(tenantAccessPath(request.auth.uid, contractId)) &&
+          getAfter(tenantAccessPath(request.auth.uid, contractId)).data.active == true)
+      );
+      allow delete: if signedIn() && contractManager(resource.data.workspaceId);
+    }
+
+    // Maintenance requests are separate from the admin state. A tenant can
+    // create and read only for their active, current contract; only a workspace
+    // contract manager can change status or leave a reply.
+    match /tenantRequests/{requestId} {
+      allow create: if signedIn() && request.resource.data.keys().hasOnly([
+          "ownerId", "workspaceId", "unitId", "contractId", "tenantUid", "tenantEmail",
+          "category", "title", "description", "status", "ownerMessage", "createdAt", "updatedAt"
+        ]) &&
+        request.resource.data.tenantUid == request.auth.uid &&
+        request.resource.data.tenantEmail == request.auth.token.email &&
+        request.resource.data.status == "open" && request.resource.data.ownerMessage == "" &&
+        request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 100 &&
+        request.resource.data.description is string && request.resource.data.description.size() > 0 && request.resource.data.description.size() <= 1200 &&
+        request.resource.data.category in ["hidráulica", "elétrica", "estrutura", "acesso", "outro"] &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.ownerId == get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.ownerId &&
+        currentPortalContract(request.resource.data.workspaceId, request.resource.data.unitId, request.resource.data.contractId, request.resource.data.tenantEmail) &&
+        exists(/databases/$(database)/documents/tenantViews/$(request.resource.data.contractId)) &&
+        get(/databases/$(database)/documents/tenantViews/$(request.resource.data.contractId)).data.tenantUid == request.auth.uid &&
+        activeTenantRequestAccess(request.resource.data);
+      allow get: if signedIn() && (
+        (resource.data.workspaceId is string && contractManager(resource.data.workspaceId)) ||
+        (resource.data.tenantUid is string && resource.data.tenantUid == request.auth.uid &&
+          activeTenantRequestAccess(resource.data) &&
+          currentPortalContract(resource.data.workspaceId, resource.data.unitId, resource.data.contractId, resource.data.tenantEmail))
+      );
+      // A query must constrain tenantUid + contractId; the active per-contract
+      // access document is checked for each matching record. This avoids making
+      // Firestore treat security rules as filters for a broad tenant query.
+      allow list: if signedIn() && (
+        (resource.data.ownerId is string && resource.data.ownerId == request.auth.uid) ||
+        (resource.data.tenantUid is string && resource.data.tenantUid == request.auth.uid &&
+          resource.data.contractId is string && activeTenantRequestAccess(resource.data))
+      );
+      allow update: if signedIn() && contractManager(resource.data.workspaceId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "ownerMessage", "updatedAt", "updatedBy"]) &&
+        request.resource.data.status in ["open", "in_progress", "resolved"] &&
+        request.resource.data.ownerMessage is string && request.resource.data.ownerMessage.size() <= 500 &&
+        request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
     }
 
     match /workspaces/{workspaceId} {

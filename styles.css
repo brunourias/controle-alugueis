@@ -3039,6 +3039,16 @@ textarea:focus-visible {
     flex: 1 1 180px;
 }
 
+.tenant-portal-notice-editor { margin: 16px 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-soft, #f5fbfa); }
+.tenant-portal-notice-editor h4 { margin: 0 0 10px; color: var(--ink); }
+.tenant-portal-notice-editor label { display: grid; gap: 5px; margin: 9px 0; }
+.tenant-portal-notices-list { display: grid; gap: 8px; margin-top: 12px; }
+.tenant-portal-notice { padding: 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface, #fff); }
+.tenant-portal-notice > div { display: flex; justify-content: space-between; gap: 10px; }
+.tenant-portal-notice small { color: var(--muted); }
+.tenant-portal-notice p { margin: 7px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tenant-portal-notice .btn { min-height: 32px; padding: 5px 10px; }
+
 .rescission-modal { width: min(620px, calc(100vw - 28px)); }
 .rescission-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
 .rescission-calculation { padding: 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft, #f5fbfa); color: var(--ink); font-size: .84rem; line-height: 1.45; }
@@ -9211,6 +9221,15 @@ input[data-money="true"] {
 }
 
 /* Ordem final do launcher: uma única entrada para pendências e atalhos em pares. */
+.tenant-portal-request { margin: 8px 0; padding: 12px; border: 1px solid var(--line, #d7e7e3); border-radius: 12px; background: #fff; }
+.tenant-portal-request > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tenant-portal-request small { display: block; color: #57736d; font-size: .76rem; margin-top: 4px; }
+.tenant-portal-request-description { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.tenant-portal-owner-message { padding: 8px 10px; border-radius: 8px; background: #edf7f4; }
+.tenant-portal-request-controls { display: grid; grid-template-columns: minmax(110px, .7fr) minmax(140px, 1.4fr) auto; gap: 6px; margin-top: 9px; }
+.tenant-portal-request-controls input, .tenant-portal-request-controls select { min-width: 0; }
+@media (max-width: 520px) { .tenant-portal-request-controls { grid-template-columns: 1fr; } }
+
 @media (max-width: 680px) {
     .app-navigation.is-launcher #actionAlertNav {
         display: none !important;

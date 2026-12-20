@@ -1,0 +1,14 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {resolvePaymentContract,contractCoversMonth}=require('../inquilino/contract-identity.js');
+const julio={id:'contract-julio',startDate:'2026-02-10',endDate:'2026-08-10'};
+const luana={id:'contract-luana',startDate:'2026-08-27',endDate:'2027-08-27'};
+assert.equal(contractCoversMonth(julio,'2026-08'),true);
+assert.equal(contractCoversMonth(luana,'2026-08'),true);
+assert.equal(contractCoversMonth(julio,'2026-09'),false);
+assert.deepEqual(resolvePaymentContract({historicContractId:'contract-julio'},[julio,luana]),{status:'identified',contractId:'contract-julio'});
+assert.deepEqual(resolvePaymentContract({contractId:'contract-luana'},[julio,luana]),{status:'identified',contractId:'contract-luana'});
+assert.deepEqual(resolvePaymentContract({},[julio,luana]),{status:'unresolved',reason:'missing_contract_id'});
+assert.deepEqual(resolvePaymentContract({contractId:'outro'},[julio,luana]),{status:'unresolved',reason:'unknown_contract'});
+assert.deepEqual(resolvePaymentContract({contractId:'contract-julio'},[julio,julio]),{status:'unresolved',reason:'unknown_contract'});
+console.log('Identidade de contratos: casos de sobreposição e vínculo explícito passaram.');

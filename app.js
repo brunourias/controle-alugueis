@@ -334,6 +334,7 @@ document.addEventListener("click", function (event) {
     var tenantPhone = document.getElementById("tenantPhone");
     var tenantEmail = document.getElementById("tenantEmail");
     var tenantNotes = document.getElementById("tenantNotes");
+    var tenantPortalPixKey = document.getElementById("tenantPortalPixKey");
     var contractAttachment = document.getElementById("contractAttachment");
     var attachmentStatus = document.getElementById("attachmentStatus");
     var attachmentList = document.getElementById("attachmentList");
@@ -481,6 +482,12 @@ var historyRent = document.getElementById("historyRent");
     var bannerUseLocal = document.getElementById("bannerUseLocal");
     var firebaseAuth = null;
     var firebaseDb = null;
+    var tenantPortalEmulatorApp = null;
+    var tenantPortalEmulatorAuth = null;
+    var tenantPortalEmulatorDb = null;
+    var tenantPortalLastInvitationLink = "";
+    var tenantPortalStatusRequest = 0;
+    var tenantPortalProjectionTimer = null;
     var firebaseStorage = null;
     var firebaseUser = null;
     var firebaseUnsubscribe = null;
@@ -1009,6 +1016,21 @@ var historyRent = document.getElementById("historyRent");
         }).slice(0, 20) : [];
         unit.rentChanges = normalizeRentChanges(unit.rentChanges);
         unit.contractHistory = normalizeContractHistory(unit.contractHistory);
+        unit.currentContractId = typeof unit.currentContractId === "string" && unit.currentContractId
+            ? unit.currentContractId
+            : (String(unit.tenantName || "").trim() && (unit.startDate || unit.startYm) ? legacyActiveContractId(unit) : null);
+        unit.tenantPortalEnabled = unit.tenantPortalEnabled === true;
+        unit.tenantPortalContractId = typeof unit.tenantPortalContractId === "string" ? unit.tenantPortalContractId : "";
+        unit.tenantPortalNotices = Array.isArray(unit.tenantPortalNotices) ? unit.tenantPortalNotices.filter(function (notice) {
+            return notice && typeof notice === "object" && typeof notice.title === "string" && typeof notice.message === "string";
+        }).slice(0, 20).map(function (notice) {
+            return {
+                id: typeof notice.id === "string" ? notice.id : newContractHistoryId(),
+                title: notice.title.trim().slice(0, 80), message: notice.message.trim().slice(0, 800),
+                createdAt: typeof notice.createdAt === "string" ? notice.createdAt : new Date().toISOString(),
+                active: notice.active !== false
+            };
+        }) : [];
         unit.rescissionCalculations = Array.isArray(unit.rescissionCalculations)
             ? unit.rescissionCalculations.filter(function (entry) {
                 return entry && typeof entry === "object" && (isValidDateValue(entry.exitDate) || entry.isDraft === true);
@@ -1108,6 +1130,7 @@ var historyRent = document.getElementById("historyRent");
             typeof unit.tenantEmail === "string" ? unit.tenantEmail.trim() : "";
         unit.tenantNotes =
             typeof unit.tenantNotes === "string" ? unit.tenantNotes.trim() : "";
+        unit.tenantPortalPixKey = typeof unit.tenantPortalPixKey === "string" ? unit.tenantPortalPixKey.trim() : "";
         unit.empreendimentoId =
             typeof unit.empreendimentoId === "string"
                 ? unit.empreendimentoId
@@ -1228,6 +1251,7 @@ var historyRent = document.getElementById("historyRent");
         }
         if (savedLocally) {
             showSaveFeedback(firebaseUser ? "Salvo neste aparelho · sincronizando…" : "Salvo neste aparelho", "saving");
+            scheduleTenantPortalProjectionSync();
         }
         if (!cloudApplyingRemote) scheduleCloudWrite();
         return savedLocally;
@@ -2895,6 +2919,20 @@ var historyRent = document.getElementById("historyRent");
     }
 
     function initFirebase() {
+        if (isLocalPortalPreview()) {
+            // The ordinary Firebase config points at production. Never initialize
+            // that default app from the local portal review server.
+            firebaseAuth = null;
+            firebaseDb = null;
+            firebaseStorage = null;
+            firebaseUser = null;
+            cloudAccountApproved = true;
+            cloudAccessChecking = false;
+            cloudWorkspaceReady = false;
+            setCloudStatus("Prévia local do Portal: Firebase de produção desconectado.");
+            setSyncStatus("Prévia local — dados ficam neste aparelho e no Emulator");
+            return;
+        }
         if (!window.firebase || !firebase.initializeApp) {
             if (canUseOfflineMode()) {
                 cloudAccessChecking = false;
@@ -2936,6 +2974,11 @@ var historyRent = document.getElementById("historyRent");
                 "Não foi possível iniciar a nuvem. O modo local continua funcionando."
             );
         }
+    }
+
+    function isLocalPortalPreview() {
+        return !!(window.TenantInvitations && window.location &&
+            (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"));
     }
 
     function cloudAuthButtons() {
@@ -3544,7 +3587,8 @@ var historyRent = document.getElementById("historyRent");
         // O PIN protege este dispositivo, mas não substitui a autenticação
         // da plataforma. Sem conta liberada, o aplicativo permanece fechado.
         var offlineMode = canUseOfflineMode();
-        if ((!firebaseUser || !cloudAccountApproved) && !offlineMode) {
+        var localPortalPreview = isLocalPortalPreview();
+        if ((!firebaseUser || !cloudAccountApproved) && !offlineMode && !localPortalPreview) {
             var restoringSession = !!cloudInitialized && !firebaseUser;
             setAccountGate(true, {
                 title: restoringSession ? "Verificando acesso" : "Acesse sua conta",
@@ -3555,6 +3599,12 @@ var historyRent = document.getElementById("historyRent");
                 verifying: restoringSession
             });
             return;
+        }
+
+        if (localPortalPreview) {
+            setAccountGate(false);
+            setCloudStatus("Prévia local do Portal: Firebase de produção desconectado.");
+            setSyncStatus("Prévia local — alterações não sincronizam com a nuvem de produção");
         }
 
         if (offlineMode) {
@@ -6771,6 +6821,13 @@ document
     function openModal(id) {
         if (!requireWorkspacePermission("manageContracts")) return;
 		editingId = id || null;
+        var portalContext = document.getElementById("tenantPortalContext");
+        var portalUnit = editingId ? state.units.find(function (item) { return item.id === editingId; }) : null;
+        if (portalContext) portalContext.textContent = portalUnit && portalUnit.tenantName
+            ? "Unidade: " + portalUnit.name + " · Empreendimento: " + empreendimentoName(portalUnit.empreendimentoId) + " · Inquilino: " + portalUnit.tenantName + " · E-mail: " + (portalUnit.tenantEmail || "não cadastrado") + " · Telefone: " + (portalUnit.tenantPhone || "não cadastrado")
+            : "Salve uma unidade com contrato ativo para preparar o acesso do inquilino.";
+        renderTenantPortalPanel();
+        refreshTenantPortalStatus();
 
 		var unit = state.units.find(function (item) {
 			return item.id === editingId;
@@ -6841,6 +6898,7 @@ document
 		}
 		tenantEmail.value = savedTenantEmail;
 		tenantNotes.value = hasCurrentContract ? unit.tenantNotes : "";
+        if (tenantPortalPixKey) tenantPortalPixKey.value = unit && unit.tenantPortalPixKey || "";
 
 		historyTenant.value = "";
 		historyStart.value = "";
@@ -6995,6 +7053,14 @@ document
     /* Histórico de contratos: dados estruturados, linha do tempo e ações */
     var editingHistoryIndex = null;
     function newContractHistoryId(){return "contract-"+Date.now().toString(36)+Math.random().toString(36).slice(2)}
+    function legacyActiveContractId(unit) {
+        return "active-" + String(unit && unit.id || "unit") + "-" + String(unit && (unit.startDate || unit.startYm) || "unknown");
+    }
+    function activeContractIdForUnit(unit) {
+        return unit && typeof unit.currentContractId === "string" && unit.currentContractId
+            ? unit.currentContractId
+            : (unit && (unit.startDate || unit.startYm) ? legacyActiveContractId(unit) : null);
+    }
     function normalizeContractHistoryStatus(value){return ["encerrado","rescisao","pendente"].indexOf(value)>=0?value:"encerrado"}
 
     function contractHistoryStatusInfo(value){return{encerrado:["Encerrado normalmente","is-closed"],rescisao:["Rescisão antecipada","is-ended"],pendente:["Encerrado com pendências","is-pending"]}[normalizeContractHistoryStatus(value)]}
@@ -7869,6 +7935,8 @@ function saveExpense() {
             });
             if (existing) {
                 var incomingTenantName = tenantName.value.trim();
+                var hadCurrentContract = !!String(existing.tenantName || "").trim();
+                var previousContractId = activeContractIdForUnit(existing);
                 var contractChanged =
                     hasCurrentContract &&
                     (existing.tenantName !== incomingTenantName ||
@@ -7908,15 +7976,29 @@ function saveExpense() {
                 existing.tenantPhone = tenantPhone.value.trim();
                 existing.tenantEmail = tenantEmail.value.trim();
                 existing.tenantNotes = tenantNotes.value.trim();
+                existing.tenantPortalPixKey = tenantPortalPixKey ? tenantPortalPixKey.value.trim() : "";
+                existing.currentContractId = hasCurrentContract
+                    ? ((!hadCurrentContract || contractChanged) ? newContractHistoryId() : previousContractId)
+                    : null;
+                if (!hasCurrentContract) {
+                    existing.tenantPortalEnabled = false;
+                    existing.tenantPortalContractId = "";
+                    existing.tenantPortalNotices = [];
+                } else if (!hadCurrentContract || contractChanged) {
+                    existing.tenantPortalEnabled = false;
+                    existing.tenantPortalContractId = "";
+                    existing.tenantPortalNotices = [];
+                }
             }
         } else {
             if (!canCreateWithinPlan("units", state.units.length)) {
                 return;
             }
-            state.units.push({
-                id:
+            var createdUnitId =
                     Date.now().toString(36) +
-                    Math.random().toString(36).slice(2),
+                    Math.random().toString(36).slice(2);
+            state.units.push({
+                id: createdUnitId,
                 empreendimentoId: unitEmpreendimento.value,
                 name: name,
                 rent: rent,
@@ -7929,9 +8011,14 @@ function saveExpense() {
                 startYm: startYm,
                 endYm: endYm,
                 tenantName: tenantName.value.trim(),
+                currentContractId: tenantName.value.trim() ? newContractHistoryId() : null,
+                tenantPortalEnabled: false,
+                tenantPortalContractId: "",
+                tenantPortalNotices: [],
                 tenantPhone: tenantPhone.value.trim(),
                 tenantEmail: tenantEmail.value.trim(),
                 tenantNotes: tenantNotes.value.trim(),
+                tenantPortalPixKey: tenantPortalPixKey ? tenantPortalPixKey.value.trim() : "",
                 status: {},
                 paidLate: {},
             });
@@ -7941,6 +8028,407 @@ function saveExpense() {
         render();
     }
 
+
+    function tenantPortalElements() {
+        return {
+            status: document.getElementById("tenantPortalStatus"), connect: document.getElementById("tenantPortalConnect"),
+            enable: document.getElementById("tenantPortalEnable"), invite: document.getElementById("tenantPortalInvite"),
+            copy: document.getElementById("tenantPortalCopy"), whatsapp: document.getElementById("tenantPortalWhatsApp"),
+            preview: document.getElementById("tenantPortalPreview"), revoke: document.getElementById("tenantPortalRevoke"),
+            noticeTitle: document.getElementById("tenantPortalNoticeTitle"), noticeMessage: document.getElementById("tenantPortalNoticeMessage"),
+            noticeAdd: document.getElementById("tenantPortalNoticeAdd"), noticesList: document.getElementById("tenantPortalNoticesList"),
+            requestsList: document.getElementById("tenantPortalRequestsList")
+        };
+    }
+
+    function selectedTenantPortalUnit() {
+        return editingId ? state.units.find(function (item) { return item.id === editingId; }) : null;
+    }
+
+    function renderTenantPortalPanel(message) {
+        var controls = tenantPortalElements();
+        if (!controls.status) return;
+        var unit = selectedTenantPortalUnit();
+        var connected = !!(tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser);
+        var readyUnit = !!(unit && String(unit.tenantName || "").trim() && String(unit.tenantEmail || "").trim() && unit.currentContractId);
+        controls.connect.textContent = connected ? "Desconectar teste local" : "Conectar proprietário de teste";
+        controls.enable.disabled = !connected || !readyUnit;
+        controls.invite.disabled = !connected || !readyUnit;
+        controls.copy.disabled = !tenantPortalLastInvitationLink;
+        controls.revoke.disabled = !connected || !readyUnit;
+        controls.whatsapp.disabled = true;
+        controls.preview.disabled = true;
+        controls.noticeAdd.disabled = !connected || !readyUnit || !unit || unit.tenantPortalEnabled !== true;
+        renderTenantPortalNotices(unit);
+        if (message) controls.status.textContent = message;
+        else if (!connected) controls.status.textContent = "Status: desconectado do emulador · Último acesso: não disponível";
+        else if (!readyUnit) controls.status.textContent = "Status: salve um contrato ativo com data de início e e-mail do inquilino · Último acesso: não disponível";
+        else controls.status.textContent = "Status: conectado ao emulador · verificando esta unidade… · Último acesso: ainda não registrado";
+    }
+
+    function renderTenantPortalNotices(unit) {
+        var controls = tenantPortalElements();
+        if (!controls.noticesList) return;
+        var notices = unit && Array.isArray(unit.tenantPortalNotices) ? unit.tenantPortalNotices : [];
+        controls.noticesList.innerHTML = notices.length ? notices.map(function (notice) {
+            var created = new Date(notice.createdAt || "");
+            var createdLabel = !isNaN(created.getTime()) ? created.toLocaleDateString("pt-BR") : "";
+            return '<article class="tenant-portal-notice"><div><strong>' + escapeHtml(notice.title) + '</strong><small>' + escapeHtml(createdLabel) + '</small></div><p>' + escapeHtml(notice.message) + '</p><button class="btn btn-ghost" type="button" data-tenant-notice-remove="' + escapeHtml(notice.id) + '">Remover</button></article>';
+        }).join("") : '<p class="field-help">Nenhum comunicado publicado para este contrato.</p>';
+    }
+
+    function renderTenantPortalRequests(requests) {
+        var list = tenantPortalElements().requestsList;
+        if (!list) return;
+        requests = Array.isArray(requests) ? requests : [];
+        var labels = { open: "Aberta", in_progress: "Em andamento", resolved: "Concluída" };
+        list.innerHTML = requests.length ? requests.map(function (request) {
+            var created = request.createdAt && request.createdAt.toDate ? request.createdAt.toDate() : new Date(request.createdAt || "");
+            var createdLabel = !isNaN(created.getTime()) ? created.toLocaleString("pt-BR") : "";
+            return '<article class="tenant-portal-request"><div><strong>' + escapeHtml(request.title) + '</strong><small>' + escapeHtml(createdLabel) + '</small></div><p class="tenant-portal-request-description">' + escapeHtml(request.description) + '</p><small>' + escapeHtml(request.category) + ' · ' + escapeHtml(labels[request.status] || request.status) + '</small>' +
+                (request.ownerMessage ? '<p class="tenant-portal-owner-message">Resposta: ' + escapeHtml(request.ownerMessage) + '</p>' : '') +
+                '<div class="tenant-portal-request-controls"><select aria-label="Status" data-tenant-request-status="' + escapeHtml(request.id) + '"><option value="open" ' + (request.status === "open" ? "selected" : "") + '>Aberta</option><option value="in_progress" ' + (request.status === "in_progress" ? "selected" : "") + '>Em andamento</option><option value="resolved" ' + (request.status === "resolved" ? "selected" : "") + '>Concluída</option></select><input type="text" maxlength="500" aria-label="Resposta ao inquilino" placeholder="Resposta opcional" data-tenant-request-message="' + escapeHtml(request.id) + '" value="' + escapeHtml(request.ownerMessage || "") + '"><button class="btn btn-ghost" type="button" data-tenant-request-save="' + escapeHtml(request.id) + '">Atualizar</button></div></article>';
+        }).join("") : '<p class="field-help">Nenhuma solicitação enviada para esta unidade.</p>';
+    }
+
+    function tenantPortalLocalData(unit) {
+        return {
+            workspaceId: window.TenantInvitations.demoWorkspaceId,
+            ownerId: tenantPortalEmulatorAuth.currentUser.uid,
+            unitId: String(unit.id), contractId: String(unit.currentContractId || ""),
+            tenantPortalEnabled: unit.tenantPortalEnabled === true,
+            tenantPortalContractId: String(unit.tenantPortalContractId || ""),
+            name: String(unit.name || ""), tenantName: String(unit.tenantName || ""),
+            email: String(unit.tenantEmail || "").trim().toLowerCase(),
+            pixKey: String(unit.tenantPortalPixKey || "").trim(),
+            projection: buildTenantPortalProjection(unit)
+        };
+    }
+
+    function scheduleTenantPortalProjectionSync() {
+        if (!isLocalPortalPreview() || !window.TenantInvitations || !tenantPortalEmulatorDb ||
+            !tenantPortalEmulatorAuth || !tenantPortalEmulatorAuth.currentUser) return;
+        clearTimeout(tenantPortalProjectionTimer);
+        tenantPortalProjectionTimer = setTimeout(async function () {
+            // Read each local unit id in the demo workspace so a contract that
+            // was closed/replaced locally can revoke its previous emulator link.
+            var units = state.units.filter(function (unit) { return unit && unit.id; });
+            for (var i = 0; i < units.length; i += 1) {
+                try {
+                    await window.TenantInvitations.syncTenantPortalFromAdmin(
+                        tenantPortalEmulatorDb, tenantPortalLocalData(units[i]), tenantPortalEmulatorAuth
+                    );
+                } catch (error) {
+                    console.warn("Portal do Inquilino: projeção local não sincronizada", units[i].id, error);
+                }
+            }
+        }, 900);
+    }
+
+    function buildTenantPortalProjection(unit) {
+        var now = new Date();
+        var currentYm = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+        var rangeStart = unit.startYm || contractMonthValue(unit.startDate) || currentYm;
+        var rangeEnd = unit.endYm || contractMonthValue(unit.endDate) || currentYm;
+        if (!unit.endYm && !unit.endDate) {
+            var forward = new Date(now.getFullYear(), now.getMonth() + 3, 1);
+            rangeEnd = forward.getFullYear() + "-" + String(forward.getMonth() + 1).padStart(2, "0");
+        }
+        if (!isValidStartYm(rangeStart)) rangeStart = currentYm;
+        if (!isValidStartYm(rangeEnd) || rangeEnd < rangeStart) rangeEnd = rangeStart;
+        var startParts = rangeStart.split("-").map(Number);
+        var endParts = rangeEnd.split("-").map(Number);
+        var cursor = new Date(startParts[0], startParts[1] - 1, 1);
+        var rangeLimit = new Date(endParts[0], endParts[1] - 1, 1);
+        var months = [];
+        while (cursor <= rangeLimit && months.length < 120) {
+            months.push(cursor.getFullYear() + "-" + String(cursor.getMonth() + 1).padStart(2, "0"));
+            cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+        }
+        var previousYear = selectedYear;
+        var installments = [];
+        try {
+            months.forEach(function (ym) {
+                var parts = ym.split("-").map(Number), year = parts[0], month = parts[1] - 1;
+                selectedYear = year;
+                if (!isActive(unit, month)) return;
+                var key = ym;
+                var amount = Math.max(0, Number(rentForMonth(unit, year, month)) || 0);
+                var payment = getPaymentRecord(unit, year, month);
+                var expectedContractId = activeContractIdForUnit(unit);
+                var partials = payment && Array.isArray(payment.partialPayments) ? payment.partialPayments : [];
+                var explicitIds = [];
+                if (payment && (payment.contractId || payment.historicContractId)) explicitIds.push(payment.contractId || payment.historicContractId);
+                partials.forEach(function (entry) { if (entry && entry.contractId) explicitIds.push(entry.contractId); });
+                var overlappingHistory = (unit.contractHistory || []).some(function (contract) {
+                    var start = contract && (contract.startYm || contractMonthValue(contract.startDate));
+                    var end = contract && (contract.endYm || contractMonthValue(contract.endDate));
+                    return isValidStartYm(start) && isValidStartYm(end) && key >= start && key <= end;
+                });
+                var ambiguous = explicitIds.some(function (id) { return id !== expectedContractId; }) ||
+                    (overlappingHistory && !explicitIds.length) ||
+                    (!!(unit.lateContractIds && unit.lateContractIds[key]) && unit.lateContractIds[key] !== expectedContractId);
+                var due = dueDateFor(unit, month);
+                var dueDate = due && !isNaN(due.getTime()) ? localDateValue(due) : "";
+                var status = displayStatus(unit, month);
+                var partial = partialPaymentInfo(unit, month);
+                var paidAt = payment && payment.paidAt ? String(payment.paidAt) :
+                    (unit.activePaymentDates && unit.activePaymentDates[key] ? String(unit.activePaymentDates[key]) : "");
+                var payments = partials.map(function (entry) {
+                    return {
+                        paidAt: String(entry.paidAt || ""), principal: Math.max(0, Number(entry.rentAmount) || 0),
+                        fine: Math.max(0, Number(entry.fineAmount) || 0), interest: Math.max(0, Number(entry.interestAmount) || 0),
+                        total: Math.max(0, Number(entry.totalAmount) || Number(entry.rentAmount) || 0)
+                    };
+                });
+                if (!payments.length && payment && (status === "pago" || status === "pago-atrasado")) payments.push({
+                    paidAt: paidAt, principal: Math.max(0, Number(payment.rentAmount) || amount),
+                    fine: Math.max(0, Number(payment.fineAmount) || 0), interest: Math.max(0, Number(payment.interestAmount) || 0),
+                    total: Math.max(0, Number(payment.totalAmount) || amount)
+                });
+                var received = payments.reduce(function (sum, entry) { return sum + entry.total; }, 0);
+                var fine = payments.reduce(function (sum, entry) { return sum + entry.fine; }, 0);
+                var interest = payments.reduce(function (sum, entry) { return sum + entry.interest; }, 0);
+                var balance = status === "pago" || status === "pago-atrasado" ? 0 : amount;
+                var totalDue = amount;
+                var lateDays = Math.max(0, Number(daysOverdue(unit, month)) || 0);
+                if (partial) {
+                    balance = Math.max(0, Number(partial.balanceWithCharges) || 0);
+                    totalDue = balance;
+                    var partialCharges = lateChargeBreakdown(unit, month, new Date());
+                    fine = Math.max(0, Number(partialCharges && partialCharges.fineAmount) || 0);
+                    interest = Math.max(0, Number(partialCharges && partialCharges.interestAmount) || 0);
+                    status = lateDays > 0 ? "parcial-atrasado" : "parcial";
+                } else if (status === "atrasado") {
+                    var late = lateChargeBreakdown(unit, month, new Date());
+                    if (late) {
+                        balance = Math.max(0, Number(late.rentAmount) || amount);
+                        fine = Math.max(0, Number(late.fineAmount) || 0);
+                        interest = Math.max(0, Number(late.interestAmount) || 0);
+                        totalDue = Math.max(0, Number(late.totalAmount) || balance);
+                    }
+                }
+                if (ambiguous) {
+                    status = "conferir"; amount = null; received = null; balance = null;
+                    fine = null; interest = null; totalDue = null; payments = []; paidAt = "";
+                }
+                installments.push({
+                    period: ym, dueDate: dueDate, amount: amount, status: status,
+                    daysLate: lateDays, received: received, balance: balance,
+                    fine: fine, interest: interest, totalDue: totalDue, paidAt: paidAt,
+                    payments: payments, needsReview: ambiguous
+                });
+            });
+        } finally { selectedYear = previousYear; }
+        return {
+            propertyName: empreendimentoName(unit.empreendimentoId),
+            rent: Math.max(0, Number(unit.rent) || 0), dueDay: Number(unit.dueDay) || null,
+            startDate: String(unit.startDate || ""), endDate: String(unit.endDate || ""),
+            installments: installments,
+            utilities: buildTenantUtilityProjection(unit),
+            notices: (unit.tenantPortalNotices || []).filter(function (notice) { return notice && notice.active !== false; }).slice(0, 20),
+            pix: unit.tenantPortalPixKey ? { key: String(unit.tenantPortalPixKey).trim(), label: "Chave PIX do proprietário" } : null
+        };
+    }
+
+    function buildTenantUtilityProjection(unit) {
+        var start = String(unit.startYm || contractMonthValue(unit.startDate) || "");
+        var end = String(unit.endYm || contractMonthValue(unit.endDate) || "");
+        var output = [];
+        [{ kind: "energia", rows: state.energyAllocations || [], usageField: "kwh", unitLabel: "kWh" },
+            { kind: "água", rows: state.waterAllocations || [], usageField: "m3", unitLabel: "m³" }].forEach(function (source) {
+            source.rows.forEach(function (allocation) {
+                var period = String(allocation.reference || "");
+                if (allocation.enterpriseId !== unit.empreendimentoId || !/^\d{4}-\d{2}$/.test(period)) return;
+                if (start && period < start || end && period > end) return;
+                var reading = (allocation.readings || []).find(function (row) { return String(row.unitId) === String(unit.id); });
+                if (!reading) return;
+                var startsMidMonth = String(unit.startDate || "").slice(0, 7) === period && Number(String(unit.startDate).slice(8, 10)) > 1;
+                var endDay = Number(String(unit.endDate || "").slice(8, 10));
+                var endMonth = String(unit.endDate || "").slice(0, 7) === period;
+                var daysInMonth = new Date(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0).getDate();
+                var endsMidMonth = endMonth && endDay > 0 && endDay < daysInMonth;
+                var tenantMismatch = String(reading.tenantName || "").trim() && String(reading.tenantName).trim() !== String(unit.tenantName || "").trim();
+                var hasValidAmount = reading.amount !== undefined && reading.amount !== null && Number.isFinite(Number(reading.amount)) && Number(reading.amount) >= 0;
+                var hasValidUsage = reading[source.usageField] !== undefined && reading[source.usageField] !== null && Number.isFinite(Number(reading[source.usageField])) && Number(reading[source.usageField]) >= 0;
+                var needsReview = startsMidMonth || endsMidMonth || !!tenantMismatch || !hasValidAmount || !hasValidUsage;
+                output.push({
+                    kind: source.kind, period: period,
+                    usage: needsReview ? null : Math.max(0, Number(reading[source.usageField]) || 0),
+                    unitLabel: source.unitLabel,
+                    amount: needsReview ? null : Math.max(0, Number(reading.amount) || 0),
+                    dueDate: String(allocation.dueDate || ""), paid: needsReview ? false : reading.paid === true,
+                    paidAt: needsReview ? "" : String(reading.paidAt || ""), needsReview: needsReview
+                });
+            });
+        });
+        return output.sort(function (left, right) { return String(right.period).localeCompare(String(left.period)); }).slice(0, 60);
+    }
+
+    async function refreshTenantPortalStatus() {
+        var requestId = ++tenantPortalStatusRequest;
+        var unit = selectedTenantPortalUnit();
+        if (!tenantPortalEmulatorDb || !tenantPortalEmulatorAuth || !tenantPortalEmulatorAuth.currentUser || !unit) {
+            renderTenantPortalPanel();
+            return;
+        }
+        var controls = tenantPortalElements();
+        if (!unit.currentContractId) {
+            try {
+                var historicalRequests = await window.TenantInvitations.listTenantMaintenanceRequestsForOwner(
+                    tenantPortalEmulatorDb, window.TenantInvitations.demoWorkspaceId, String(unit.id), tenantPortalEmulatorAuth
+                );
+                if (requestId === tenantPortalStatusRequest && selectedTenantPortalUnit() === unit) renderTenantPortalRequests(historicalRequests);
+                renderTenantPortalPanel("Sem contrato ativo: solicitações anteriores continuam disponíveis para consulta.");
+            } catch (error) {
+                controls.status.textContent = "Solicitações anteriores: " + (error.message || "não foi possível consultar.");
+            }
+            return;
+        }
+        try {
+            var result = await window.TenantInvitations.getTenantPortalStatus(
+                tenantPortalEmulatorDb,
+                { workspaceId: window.TenantInvitations.demoWorkspaceId, unitId: String(unit.id) },
+                tenantPortalEmulatorAuth
+            );
+            if (requestId !== tenantPortalStatusRequest || selectedTenantPortalUnit() !== unit) return;
+            var tenantRequests = await window.TenantInvitations.listTenantMaintenanceRequestsForOwner(
+                tenantPortalEmulatorDb, window.TenantInvitations.demoWorkspaceId, String(unit.id), tenantPortalEmulatorAuth
+            );
+            if (requestId !== tenantPortalStatusRequest || selectedTenantPortalUnit() !== unit) return;
+            renderTenantPortalRequests(tenantRequests);
+            controls.enable.textContent = result.enabled ? "Atualizar dados do contrato" : "Habilitar portal no emulador";
+            controls.enable.disabled = false;
+            controls.invite.disabled = !result.enabled;
+            controls.revoke.disabled = !result.enabled && !result.invitation;
+            controls.preview.disabled = result.status !== "pending";
+            controls.noticeAdd.disabled = !result.enabled;
+            if (result.invitation) {
+                tenantPortalLastInvitationLink = window.location.origin + "/inquilino/?convite=" + encodeURIComponent(result.invitation.id);
+                controls.copy.disabled = result.status !== "pending";
+                var labels = { pending: "convite aguardando ativação", accepted: "acesso ativado", revoked: "acesso revogado", expired: "convite expirado" };
+                controls.status.textContent = "Status: " + (labels[result.status] || result.status) + " · validade: 72 horas · último acesso: não registrado";
+            } else {
+                tenantPortalLastInvitationLink = "";
+                controls.copy.disabled = true;
+                controls.preview.disabled = true;
+                controls.status.textContent = "Status: " + (result.enabled ? "portal habilitado; convite ainda não gerado" : "desabilitado") + " · último acesso: não registrado";
+            }
+        } catch (error) {
+            controls.status.textContent = "Emulador local: " + (error.message || "não foi possível consultar o status.");
+        }
+    }
+
+    function bindTenantPortalControls() {
+        var controls = tenantPortalElements();
+        if (!controls.connect || controls.connect.dataset.bound) return;
+        Object.keys(controls).forEach(function (key) { if (controls[key]) controls[key].dataset.bound = "true"; });
+        controls.connect.addEventListener("click", async function () {
+            try {
+                if (tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser) {
+                    await tenantPortalEmulatorAuth.signOut();
+                    tenantPortalEmulatorApp = tenantPortalEmulatorAuth = tenantPortalEmulatorDb = null;
+                    tenantPortalLastInvitationLink = "";
+                    renderTenantPortalPanel("Sessão local encerrada. A conta Firebase principal do app não foi alterada.");
+                    return;
+                }
+                if (!window.TenantInvitations) throw new Error("Serviço local não carregou; atualize a página.");
+                tenantPortalEmulatorApp = window.TenantInvitations.emulatorApp();
+                tenantPortalEmulatorAuth = tenantPortalEmulatorApp.auth();
+                tenantPortalEmulatorDb = tenantPortalEmulatorApp.firestore();
+                await window.TenantInvitations.connectDemoOwner(tenantPortalEmulatorApp);
+                renderTenantPortalPanel("Conectado ao proprietário fictício no emulador local; não usa conta ou banco de produção.");
+                await refreshTenantPortalStatus();
+            } catch (error) {
+                renderTenantPortalPanel("Não conectou: " + (error.message || error) + " · Execute npm run portal:seed-emulator se o workspace local ainda não existir.");
+            }
+        });
+        controls.enable.addEventListener("click", async function () {
+            var unit = selectedTenantPortalUnit(); if (!unit) return;
+            try {
+                await window.TenantInvitations.enableTenantPortal(tenantPortalEmulatorDb, tenantPortalLocalData(unit), tenantPortalEmulatorAuth);
+                unit.tenantPortalEnabled = true;
+                unit.tenantPortalContractId = String(unit.currentContractId || "");
+                saveState();
+                await refreshTenantPortalStatus();
+            } catch (error) { renderTenantPortalPanel("Não foi possível habilitar no emulador: " + (error.message || error)); }
+        });
+        controls.invite.addEventListener("click", async function () {
+            var unit = selectedTenantPortalUnit(); if (!unit) return;
+            try {
+                var result = await window.TenantInvitations.createTenantInvitation(tenantPortalEmulatorDb, tenantPortalLocalData(unit), tenantPortalEmulatorAuth);
+                tenantPortalLastInvitationLink = window.location.origin + "/inquilino/?convite=" + encodeURIComponent(result.id);
+                await refreshTenantPortalStatus();
+                notifyUser("Convite de teste criado no Firebase Emulator. Abra o link local neste computador para validar o fluxo.");
+            } catch (error) { renderTenantPortalPanel("Não foi possível gerar convite: " + (error.message || error)); }
+        });
+        controls.copy.addEventListener("click", async function () {
+            if (!tenantPortalLastInvitationLink) return;
+            try { await navigator.clipboard.writeText(tenantPortalLastInvitationLink); }
+            catch (error) {
+                var field = document.createElement("textarea"); field.value = tenantPortalLastInvitationLink; document.body.appendChild(field); field.select(); document.execCommand("copy"); field.remove();
+            }
+            notifyUser("Link local copiado. Ele só pode ser testado neste ambiente e não deve ser enviado ao inquilino.");
+        });
+        controls.preview.addEventListener("click", function () {
+            if (!tenantPortalLastInvitationLink) return;
+            window.open(tenantPortalLastInvitationLink, "_blank", "noopener,noreferrer");
+        });
+        controls.noticeAdd.addEventListener("click", function () {
+            var unit = selectedTenantPortalUnit();
+            var title = controls.noticeTitle.value.trim();
+            var message = controls.noticeMessage.value.trim();
+            if (!unit || unit.tenantPortalEnabled !== true) { notifyUser("Habilite o Portal do Inquilino antes de publicar um comunicado."); return; }
+            if (!title || !message) { notifyUser("Informe um título e uma mensagem para o comunicado."); return; }
+            unit.tenantPortalNotices = Array.isArray(unit.tenantPortalNotices) ? unit.tenantPortalNotices : [];
+            unit.tenantPortalNotices.unshift({
+                id: "notice-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+                title: title.slice(0, 80), message: message.slice(0, 800), createdAt: new Date().toISOString(), active: true
+            });
+            unit.tenantPortalNotices = unit.tenantPortalNotices.slice(0, 20);
+            controls.noticeTitle.value = "";
+            controls.noticeMessage.value = "";
+            saveState();
+            renderTenantPortalNotices(unit);
+            notifyUser("Comunicado publicado no Portal do Inquilino.");
+        });
+        controls.noticesList.addEventListener("click", function (event) {
+            var button = event.target.closest("[data-tenant-notice-remove]");
+            if (!button) return;
+            var unit = selectedTenantPortalUnit();
+            if (!unit) return;
+            unit.tenantPortalNotices = (unit.tenantPortalNotices || []).filter(function (notice) { return notice.id !== button.dataset.tenantNoticeRemove; });
+            saveState();
+            renderTenantPortalNotices(unit);
+            notifyUser("Comunicado removido do Portal do Inquilino.");
+        });
+        controls.requestsList.addEventListener("click", async function (event) {
+            var button = event.target.closest("[data-tenant-request-save]");
+            if (!button) return;
+            var requestId = button.dataset.tenantRequestSave;
+            var status = controls.requestsList.querySelector('[data-tenant-request-status="' + CSS.escape(requestId) + '"]');
+            var message = controls.requestsList.querySelector('[data-tenant-request-message="' + CSS.escape(requestId) + '"]');
+            try {
+                await window.TenantInvitations.updateTenantMaintenanceRequest(tenantPortalEmulatorDb, requestId, {
+                    status: status.value, ownerMessage: message.value
+                }, tenantPortalEmulatorAuth);
+                await refreshTenantPortalStatus();
+                notifyUser("Solicitação atualizada.");
+            } catch (error) { notifyUser("Não foi possível atualizar a solicitação: " + (error.message || error)); }
+        });
+        controls.revoke.addEventListener("click", async function () {
+            var unit = selectedTenantPortalUnit();
+            if (!unit || !confirm("Revogar convites e acesso desta unidade no emulador local?")) return;
+            try {
+                await window.TenantInvitations.revokeTenantPortal(tenantPortalEmulatorDb, {
+                    workspaceId: window.TenantInvitations.demoWorkspaceId, unitId: String(unit.id)
+                }, tenantPortalEmulatorAuth);
+                tenantPortalLastInvitationLink = "";
+                await refreshTenantPortalStatus();
+                notifyUser("Acesso revogado no emulador local.");
+            } catch (error) { renderTenantPortalPanel("Não foi possível revogar: " + (error.message || error)); }
+        });
+    }
 
     function escapeHtml(value) {
         return String(value).replace(/[&<>"']/g, function (character) {
@@ -9726,7 +10214,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
     function contractIdForInstallment(unit, year, month) {
         var key = String(year) + "-" + String(month + 1).padStart(2, "0");
         if (isActive(unit, month)) {
-            return "active-" + String(unit.id || "unit") + "-" + String(unit.startDate || unit.startYm || key);
+            return activeContractIdForUnit(unit) || ("active-" + String(unit.id || "unit") + "-" + key);
         }
         var contract = (unit.contractHistory || []).slice().reverse().find(function (item) {
             var start = item && (item.startYm || contractMonthValue(item.startDate));
@@ -10304,7 +10792,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             : localDateValue(new Date());
 
         var archivedContract = {
-            id: newContractHistoryId(),
+            id: activeContractIdForUnit(unit) || newContractHistoryId(),
             tenantName: tenantName.value.trim(),
             tenantPhone: tenantPhone.value.trim(),
             tenantEmail: tenantEmail.value.trim(),
@@ -10347,6 +10835,10 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         unit.tenantPhone = "";
         unit.tenantEmail = "";
         unit.tenantNotes = "";
+        unit.currentContractId = null;
+        unit.tenantPortalEnabled = false;
+        unit.tenantPortalContractId = "";
+        unit.tenantPortalNotices = [];
         unit.rent = 0;
         unit.dueDay = null;
         unit.startDate = null;
@@ -10386,6 +10878,10 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             return;
         }
         unit.tenantName = contract.tenantName || "";
+        unit.currentContractId = contract.id || newContractHistoryId();
+        unit.tenantPortalEnabled = false;
+        unit.tenantPortalContractId = "";
+        unit.tenantPortalNotices = [];
         unit.tenantPhone = contract.tenantPhone || "";
         unit.tenantEmail = "";
         unit.tenantNotes = contract.tenantNotes || "";
@@ -13043,5 +13539,8 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             var link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = file.name; link.click(); setTimeout(function () { URL.revokeObjectURL(link.href); }, 500);
         }, "image/png");
     });
+
+    bindTenantPortalControls();
+    renderTenantPortalPanel();
 
 })();

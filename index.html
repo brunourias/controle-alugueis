@@ -15,7 +15,7 @@
         <link rel="manifest" href="manifest.json" />
         <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
         <link rel="apple-touch-icon" href="icons/icon-192.png" />
-        <link rel="stylesheet" href="styles.css?v=350" />
+        <link rel="stylesheet" href="styles.css?v=351" />
     
 <style>
     /* Histórico de contratos */
@@ -436,6 +436,38 @@
                         <label>Telefone do inquilino<input type="tel" id="tenantPhone" placeholder="Obrigatório" autocomplete="tel" required /></label>
                         <label>E-mail do inquilino<input type="email" id="tenantEmail" placeholder="Opcional" autocomplete="off" name="tenant-contact-email" /></label>
                         <label>Observações do inquilino<textarea id="tenantNotes" rows="3" placeholder="Opcional"></textarea></label>
+                    </div>
+                </details>
+
+                <details class="settings-panel" id="tenantPortalPanel">
+                    <summary><span class="settings-panel-icon">🔐</span><span><strong>Portal do Inquilino</strong><small>Acesso individual ao contrato</small></span></summary>
+                    <div class="settings-panel-content">
+                        <p class="field-help" role="status"><strong>Ambiente de teste local.</strong> As ações abaixo usam somente os emuladores Firebase deste computador; não alteram a nuvem de produção.</p>
+                        <p id="tenantPortalContext" class="field-help"></p>
+                        <label>Minha chave PIX (opcional)<input type="text" id="tenantPortalPixKey" maxlength="180" autocomplete="off" placeholder="CPF, e-mail, telefone ou chave aleatória" /></label>
+                        <p class="field-help">O inquilino apenas copia esta chave e faz o pagamento no aplicativo do banco. O portal não inicia nem confirma pagamentos.</p>
+                        <div class="tenant-portal-notice-editor">
+                            <h4>Comunicados para o inquilino</h4>
+                            <label>Título<input type="text" id="tenantPortalNoticeTitle" maxlength="80" placeholder="Ex.: Manutenção no portão" /></label>
+                            <label>Mensagem<textarea id="tenantPortalNoticeMessage" rows="3" maxlength="800" placeholder="Escreva um aviso relacionado a esta unidade ou contrato"></textarea></label>
+                            <button id="tenantPortalNoticeAdd" class="btn btn-ghost" type="button" disabled>Publicar comunicado</button>
+                            <div id="tenantPortalNoticesList" class="tenant-portal-notices-list"></div>
+                        </div>
+                        <div class="tenant-portal-requests">
+                            <h4>Solicitações de manutenção</h4>
+                            <p class="field-help">Pedidos enviados pelo inquilino deste contrato.</p>
+                            <div id="tenantPortalRequestsList" class="tenant-portal-notices-list"><p class="field-help">Conecte o ambiente local para consultar solicitações.</p></div>
+                        </div>
+                        <p id="tenantPortalStatus" class="field-help" role="status"><strong>Status:</strong> desconectado · <strong>Último acesso:</strong> ainda não disponível</p>
+                        <div class="unit-contract-actions" aria-label="Ações do Portal do Inquilino no emulador local">
+                            <button id="tenantPortalConnect" class="btn btn-primary" type="button">Conectar proprietário de teste</button>
+                            <button id="tenantPortalEnable" class="btn btn-ghost" type="button" disabled>Habilitar portal no emulador</button>
+                            <button id="tenantPortalInvite" class="btn btn-ghost" type="button" disabled>Gerar convite</button>
+                            <button id="tenantPortalCopy" class="btn btn-ghost" type="button" disabled>Copiar link local</button>
+                            <button id="tenantPortalWhatsApp" class="btn btn-ghost" type="button" disabled title="O convite só poderá ser compartilhado quando o login do inquilino estiver pronto">Compartilhar pelo WhatsApp</button>
+                            <button id="tenantPortalPreview" class="btn btn-ghost" type="button" disabled title="Abre o convite pendente na PWA local para testar a ativação">Visualizar portal</button>
+                            <button id="tenantPortalRevoke" class="btn btn-danger" type="button" disabled>Revogar acesso</button>
+                        </div>
                     </div>
                 </details>
 
@@ -1149,7 +1181,8 @@
         <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
         <button id="mobileAddUnit" class="mobile-fab" type="button" aria-label="Nova unidade" title="Nova unidade">+</button>
 
-    <script src="energy-calculations.js?v=350"></script>
-    <script src="app.js?v=350"></script>
+    <script src="energy-calculations.js?v=351"></script>
+    <script src="inquilino/tenant-invitations.js?v=20261220"></script>
+    <script src="app.js?v=351"></script>
     </body>
 </html>

@@ -1,10 +1,11 @@
-const CACHE_NAME = "controle-alugueis-v350";
+const CACHE_NAME = "controle-alugueis-v351";
 
 const APP_SHELL = [
   "./index.html",
-  "./styles.css?v=350",
-  "./app.js?v=350",
-  "./energy-calculations.js?v=350",
+  "./styles.css?v=351",
+  "./app.js?v=351",
+  "./energy-calculations.js?v=351",
+  "./inquilino/tenant-invitations.js?v=20261220",
   "./manifest.json"
 ];
 
@@ -29,12 +30,13 @@ self.addEventListener("message", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("controle-alugueis-v") && key !== CACHE_NAME).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   if (new URL(event.request.url).origin !== self.location.origin) return;
+  if (new URL(event.request.url).pathname.startsWith(new URL("./inquilino/", self.registration.scope).pathname)) return;
   var isIcon = new URL(event.request.url).pathname.includes("/icons/");
 
   event.respondWith(isIcon ? cacheFirst(event.request) : networkFirst(event.request));
