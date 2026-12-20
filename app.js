@@ -13044,4 +13044,55 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         }, "image/png");
     });
 
+    // Publicação explícita de um resumo do contrato salvo.
+    const portalControls = document.createElement("details");
+    portalControls.innerHTML = '<summary>Meu Aluguel · acesso do inquilino</summary>' +
+        '<p>Salve as alterações antes de publicar. Atualize após cada baixa e revogue antes de encerrar ou trocar o inquilino. Acesso por até 30 dias.</p>' +
+        '<button class="btn btn-ghost" type="button">Publicar e obter link</button> ' +
+        '<button class="btn btn-ghost" type="button">Revogar acesso</button>';
+    tenantEmail.closest("label").after(portalControls);
+
+    async function publishPortal(revoke) {
+        const unit = state.units.find(item => item.id === editingId);
+        if (!unit || !firebaseDb || !cloudWorkspaceId) return alert("Abra uma unidade salva com a nuvem conectada.");
+        const id = cloudWorkspaceId + "/units/" + unit.id;
+        if (!/^[\w-]+\/units\/[\w-]+$/.test(id)) return alert("Identificador incompatível.");
+        const ref = firebaseDb.doc("tenantPortals/" + id);
+        if (revoke) {
+            if (!confirm("Revogar o acesso de " + unit.name + "?")) return;
+            await ref.delete();
+            return alert("Acesso revogado.");
+        }
+        const email = (unit.tenantEmail || "").trim().toLowerCase();
+        if (!email || email !== tenantEmail.value.trim().toLowerCase() ||
+            !unit.tenantName || tenantName.value.trim() !== unit.tenantName ||
+            !isValidDateValue(unit.startDate) || !isValidDateValue(unit.endDate) ||
+            !unit.dueDay || unit.startDate > unit.endDate) {
+            return alert("Confira e salve nome, e-mail, datas e vencimento antes de publicar.");
+        }
+        const expires = Math.min(Date.now()+30*86400000, Date.parse(unit.endDate+"T23:59:59-03:00"));
+        if (expires <= Date.now()) return alert("Contrato vencido.");
+        const rows = [];
+        for (const key of contractInstallmentKeys({startDate:unit.startDate,endDate:unit.endDate})) {
+            const [year,m] = key.split("-").map(Number);
+            const due = key === unit.startDate.slice(0,7) ? localDateValue(firstContractDueDate(unit)) :
+                localDateValue(new Date(year,m-1,Math.min(Number(unit.dueDay),new Date(year,m,0).getDate())));
+            if (due > unit.endDate) continue;
+            const payment = getPaymentRecord(unit,year,m-1);
+            const paid = !!(payment && !payment.historicContractId && unit.status?.[key] === "pago" &&
+                Number(payment.totalAmount)>0 && (!payment.contractId || payment.contractId === "active-"+unit.id+"-"+unit.startDate));
+            rows.push({due,paid,amount:paid ? Number(payment.totalAmount) : Number(rentForYm(unit,key))});
+        }
+        if (!rows.length || rows.some(row=>!Number.isFinite(row.amount))) return alert("Revise as parcelas do contrato.");
+        const pix = prompt("Chave Pix para exibir ao inquilino (opcional). Deixe em branco para omitir ou remover.");
+        if (pix === null || !confirm("Compartilhar "+unit.name+" com "+unit.tenantName+" ("+email+")?\n"+
+            rows.length+" parcelas, incluindo "+rows.filter(r=>r.paid).length+" baixas confirmadas.\nPix: "+(pix || "omitido"))) return;
+        await ref.set({email,name:unit.tenantName,unit:unit.name,start:unit.startDate,end:unit.endDate,
+            rows,pix:pix.trim(),updated:firebase.firestore.FieldValue.serverTimestamp(),
+            expires:firebase.firestore.Timestamp.fromMillis(expires)});
+        prompt("Copie o link individual. Acesso até "+new Date(expires).toLocaleString("pt-BR"),new URL("./inquilino/#"+id,location.href).href);
+    }
+    portalControls.querySelectorAll("button").forEach((button,index)=>{
+        button.onclick = () => publishPortal(index===1).catch(()=>alert("Operação não confirmada. Confira a conexão e as permissões do proprietário."));
+    });
 })();

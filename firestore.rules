@@ -188,6 +188,17 @@ service cloud.firestore {
       allow update: if (approvedAccount() && request.auth.uid == userId) || platformAdmin();
     }
 
+    match /tenantPortals/{workspaceId}/units/{unitId} {
+      allow get: if signedIn() && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == resource.data.email
+        && request.time < resource.data.expires;
+      allow create, update: if owner(workspaceId) && workspaceSubscriptionWritable(workspaceId)
+        && request.resource.data.keys().hasOnly(['email','name','unit','start','end','rows','pix','updated','expires'])
+        && request.resource.data.updated == request.time
+        && request.resource.data.expires <= request.time + duration.value(31, 'd');
+      allow delete: if owner(workspaceId);
+    }
+
     match /workspaces/{workspaceId} {
       allow create: if subscriptionWritable() && personalWorkspace(workspaceId) &&
         request.resource.data.ownerId == request.auth.uid;

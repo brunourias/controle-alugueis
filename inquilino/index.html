@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#103e3b">
+<title>Meu Aluguel</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="192.png">
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:560px;background:#f3f6f4;color:#183d39;font:16px/1.45 system-ui;padding:20px 18px 48px}
+header,article,nav{display:flex;align-items:center;gap:10px}header{font-size:20px;letter-spacing:-.7px;margin-bottom:30px}
+img{border-radius:12px}button{font:inherit;font-size:14px;font-weight:650;cursor:pointer;border:0;padding:12px;border-radius:13px;color:inherit;background:#dfede8}
+header button{margin-left:auto}h1{font-size:26px;letter-spacing:-1px;margin:5px 0 0}p{margin:4px 0 18px}small{display:block;font-size:13px;color:#52716c;overflow-wrap:anywhere}
+section{background:#103e3b;color:white;border-radius:23px;padding:22px;margin:20px 0;background-image:radial-gradient(circle at 100% 0,#25675b,transparent 65%)}
+strong{display:block;font-size:34px;letter-spacing:-1px}section button{background:#b8f3cd;width:100%}nav button{flex:1;background:transparent;padding:12px 4px}nav{gap:3px;margin-bottom:12px}
+[aria-pressed=true]{background:white;box-shadow:0 2px 8px #1232}article{background:white;padding:15px;border-bottom:1px solid #edf1ef;justify-content:space-between;overflow-wrap:anywhere}
+article:first-child{border-radius:16px 16px 0 0}article:last-child{border-radius:0 0 16px 16px}article b{text-align:right;font-size:15px;max-width:58%}footer{margin-top:22px}footer button{margin-top:12px}
+@media print{header,nav,footer,button,section{display:none}body{background:white}}
+</style>
+<header><img src="192.png" width="42" alt=""><b>Meu Aluguel</b><button id="install">Instalar</button></header>
+<main aria-live="polite">Carregando…</main>
+<script src="portal.js"></script>
+</html>
