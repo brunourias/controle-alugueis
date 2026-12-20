@@ -8075,6 +8075,11 @@ function saveExpense() {
         var unit = selectedTenantPortalUnit();
         var connected = !!(tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser);
         var readyUnit = !!(unit && String(unit.tenantName || "").trim() && String(unit.tenantEmail || "").trim() && unit.currentContractId);
+        var blockedReason = !unit ? "Abra uma unidade para continuar." :
+            !unit.currentContractId ? "Salve um contrato ativo nesta unidade antes de habilitar o portal." :
+            !String(unit.tenantName || "").trim() ? "Cadastre o nome do inquilino e salve a unidade." :
+            !String(unit.tenantEmail || "").trim() ? "Cadastre o e-mail autorizado do inquilino e salve a unidade." :
+            !connected ? (isLocalPortalPreview() ? "Conecte o proprietário de teste para habilitar as ações." : "Entre na conta do proprietário e selecione um empreendimento sincronizado.") : "";
         if (controls.safetyNote) controls.safetyNote.textContent = isLocalPortalPreview()
             ? "Teste local isolado: as ações usam exclusivamente os emuladores Firebase deste computador."
             : "Convites e dados são protegidos pelas regras do Firebase e ficam vinculados à unidade, ao e-mail autorizado e ao contrato ativo.";
@@ -8091,10 +8096,12 @@ function saveExpense() {
         controls.noticeAdd.disabled = !connected || !readyUnit || !unit || unit.tenantPortalEnabled !== true;
         renderTenantPortalNotices(unit);
         if (message) controls.status.textContent = message;
+        else if (!isLocalPortalPreview() && connected && !cloudWorkspaceReady) controls.status.textContent = "Aguardando sincronização do empreendimento com a nuvem. Tente novamente quando a sincronização terminar.";
+        else if (!isLocalPortalPreview() && connected && !readyUnit) controls.status.textContent = blockedReason;
         else if (!isLocalPortalPreview() && connected) controls.status.textContent = "Conectado à nuvem · portal vinculado à conta e ao contrato selecionado.";
         else if (!isLocalPortalPreview()) controls.status.textContent = "Entre na conta e selecione um empreendimento para habilitar o portal.";
         else if (!connected) controls.status.textContent = "Status: desconectado do emulador · Último acesso: não disponível";
-        else if (!readyUnit) controls.status.textContent = "Status: salve um contrato ativo com data de início e e-mail do inquilino · Último acesso: não disponível";
+        else if (!readyUnit) controls.status.textContent = blockedReason;
         else controls.status.textContent = "Status: conectado ao emulador · verificando esta unidade… · Último acesso: ainda não registrado";
     }
 
@@ -8354,7 +8361,7 @@ function saveExpense() {
                 controls.status.textContent = "Status: " + (result.enabled ? "portal habilitado; convite ainda não gerado" : "desabilitado") + " · último acesso: não registrado";
             }
         } catch (error) {
-            controls.status.textContent = "Emulador local: " + (error.message || "não foi possível consultar o status.");
+            controls.status.textContent = (isLocalPortalPreview() ? "Emulador local: " : "Falha ao consultar o Firebase: ") + (error.message || "não foi possível consultar o status.");
         }
     }
 
@@ -8389,23 +8396,31 @@ function saveExpense() {
             }
         });
         controls.enable.addEventListener("click", async function () {
-            var unit = selectedTenantPortalUnit(); if (!unit) return;
+            var unit = selectedTenantPortalUnit();
             try {
+                if (!unit) throw new Error("Abra uma unidade para continuar.");
+                if (!activateTenantPortalCloudContext()) throw new Error("A conta ou o empreendimento ainda não está conectado/sincronizado.");
+                if (!unit.currentContractId) throw new Error("Salve um contrato ativo nesta unidade antes de habilitar o portal.");
+                if (!String(unit.tenantName || "").trim()) throw new Error("Cadastre o nome do inquilino e salve a unidade.");
+                if (!String(unit.tenantEmail || "").trim()) throw new Error("Cadastre o e-mail autorizado do inquilino e salve a unidade.");
                 await window.TenantInvitations.enableTenantPortal(tenantPortalEmulatorDb, tenantPortalLocalData(unit), tenantPortalEmulatorAuth);
                 unit.tenantPortalEnabled = true;
                 unit.tenantPortalContractId = String(unit.currentContractId || "");
                 saveState();
                 await refreshTenantPortalStatus();
-            } catch (error) { renderTenantPortalPanel("Não foi possível habilitar no emulador: " + (error.message || error)); }
+            } catch (error) { renderTenantPortalPanel((isLocalPortalPreview() ? "Não foi possível habilitar no emulador: " : "Não foi possível habilitar o portal: ") + (error.message || error)); }
         });
         controls.invite.addEventListener("click", async function () {
-            var unit = selectedTenantPortalUnit(); if (!unit) return;
+            var unit = selectedTenantPortalUnit();
             try {
+                if (!unit) throw new Error("Abra uma unidade para continuar.");
+                if (!activateTenantPortalCloudContext()) throw new Error("A conta do proprietário ou o empreendimento ainda não está conectado/sincronizado.");
+                if (!unit.tenantPortalEnabled) throw new Error("Habilite o Portal do Inquilino primeiro.");
                 var result = await window.TenantInvitations.createTenantInvitation(tenantPortalEmulatorDb, tenantPortalLocalData(unit), tenantPortalEmulatorAuth);
                 tenantPortalLastInvitationLink = tenantPortalInvitationUrl(result.id);
                 await refreshTenantPortalStatus();
-                notifyUser("Convite de teste criado no Firebase Emulator. Abra o link local neste computador para validar o fluxo.");
-            } catch (error) { renderTenantPortalPanel("Não foi possível gerar convite: " + (error.message || error)); }
+                notifyUser(isLocalPortalPreview() ? "Convite de teste criado no Firebase Emulator; ele só funciona localmente." : "Convite criado. Copie o link ou escolha Compartilhar pelo WhatsApp.");
+            } catch (error) { renderTenantPortalPanel((isLocalPortalPreview() ? "Não foi possível gerar convite no emulador: " : "Não foi possível gerar convite: ") + (error.message || error)); }
         });
         controls.copy.addEventListener("click", async function () {
             if (!tenantPortalLastInvitationLink) return;
@@ -8470,15 +8485,17 @@ function saveExpense() {
         });
         controls.revoke.addEventListener("click", async function () {
             var unit = selectedTenantPortalUnit();
-            if (!unit || !confirm("Revogar convites e acesso desta unidade no emulador local?")) return;
+            if (!unit) { renderTenantPortalPanel("Abra uma unidade para revogar o acesso."); return; }
+            if (!activateTenantPortalCloudContext()) { renderTenantPortalPanel("A conta do proprietário ou o empreendimento ainda não está conectado/sincronizado."); return; }
+            if (!confirm(isLocalPortalPreview() ? "Revogar convites e acesso desta unidade no emulador local?" : "Revogar convites e acesso do contrato atual desta unidade?")) return;
             try {
                 await window.TenantInvitations.revokeTenantPortal(tenantPortalEmulatorDb, {
                     workspaceId: tenantPortalWorkspaceId(), unitId: String(unit.id), contractId: String(unit.tenantPortalContractId || unit.currentContractId || "")
                 }, tenantPortalEmulatorAuth);
                 tenantPortalLastInvitationLink = "";
                 await refreshTenantPortalStatus();
-                notifyUser("Acesso revogado no emulador local.");
-            } catch (error) { renderTenantPortalPanel("Não foi possível revogar: " + (error.message || error)); }
+                notifyUser(isLocalPortalPreview() ? "Acesso revogado no emulador local." : "Acesso revogado para este contrato.");
+            } catch (error) { renderTenantPortalPanel((isLocalPortalPreview() ? "Não foi possível revogar no emulador: " : "Não foi possível revogar o acesso: ") + (error.message || error)); }
         });
     }
 
