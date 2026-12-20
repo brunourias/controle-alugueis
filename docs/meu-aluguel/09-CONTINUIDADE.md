@@ -36,7 +36,7 @@ Solicitações de manutenção estão implementadas em fluxo local pelo Emulator
 
 ## Limitações restantes
 
-- Tudo continua em ambiente de demonstração local, sem integração habilitada em produção, sem deploy e sem publicação de regras.
+- A interface administrativa está publicada estaticamente no GitHub Pages para validação visual. O Portal do Inquilino funcional continua restrito ao Emulator/localhost; não houve deploy de Firebase, publicação de regras nem alteração de dados reais.
 - PIX é somente uma chave opcional cadastrada no cadastro da unidade: a PWA exibe a chave e copia para o inquilino colar no app do banco. Não há cobrança, início de pagamento, confirmação ou integração bancária.
 - A seção de recibos apresenta baixas registradas; não gera PDF/arquivo assinado. O resumo do contrato não substitui o contrato integral assinado.
 - A sincronização automática atual roda somente quando o administrativo local está conectado ao Emulator. Em produção, não é seguro deixar o cliente administrativo publicar projeções financeiras diretamente; falta backend/Cloud Functions com fonte autoritativa, revisão de custo e implantação aprovada. Não publicar financeiramente até validar reconciliação de todos os casos.
@@ -55,4 +55,4 @@ O servidor e emuladores estavam ativos ao encerrar esta sessão. Para testar: no
 
 ## Restrições mantidas
 
-Nenhum deploy, merge, publicação de regras ou leitura/escrita em Firebase de produção. Foram preservadas as demais alterações preexistentes do worktree.
+Foi publicado o frontend estático na branch `main` do GitHub Pages após autorização do usuário. Nenhum deploy de Firebase, merge com terceiros, publicação de regras ou leitura/escrita em Firebase de produção. Foram preservados os arquivos locais não relacionados já existentes no worktree.

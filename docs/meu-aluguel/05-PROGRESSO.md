@@ -15,7 +15,7 @@
 | Recibos | Extrato dos lançamentos | Exibe baixas detalhadas; PDF/recibo formal ainda não é gerado. |
 | Documento de contrato | Parcial | Exibe resumo permitido; não publica PDF integral assinado. |
 | Último acesso | Pendente | Status pode ser consultado; falta trilha confiável de acesso. |
-| Firebase real/produção | Intencionalmente desabilitado | Nenhum dado real, deploy, publicação de regra ou cobrança foi tocado. Sincronização via cliente não deve ser habilitada em produção; requer backend confiável e revisão de segurança. |
+| Firebase real/produção | Intencionalmente desabilitado | A interface está publicada como site estático no GitHub Pages para revisão visual. Nenhuma regra, função Firebase ou dado real foi publicado/alterado; as ações do Portal seguem limitadas ao Emulator e ao localhost. Sincronização via cliente não deve ser habilitada em produção; requer backend confiável e revisão de segurança. |
 | Testes | Passaram no ambiente atual | SDK compat + Auth/Firestore Emulator; além dos controles já listados, teste de manutenção cobre criação/leitura, conta divergente, atualização somente pelo proprietário, resposta e bloqueio após troca de contrato. |
 
 Preservar todo o worktree e validar mais casos financeiros antes de considerar a Fase 1 completa. Base e arquivos preexistentes não devem ser sobrescritos.
