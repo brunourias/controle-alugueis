@@ -8052,6 +8052,7 @@ function saveExpense() {
         var connected = !!(tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser);
         var readyUnit = !!(unit && String(unit.tenantName || "").trim() && String(unit.tenantEmail || "").trim() && unit.currentContractId);
         controls.connect.textContent = connected ? "Desconectar teste local" : "Conectar proprietário de teste";
+        controls.connect.disabled = !connected && !isLocalPortalPreview();
         controls.enable.disabled = !connected || !readyUnit;
         controls.invite.disabled = !connected || !readyUnit;
         controls.copy.disabled = !tenantPortalLastInvitationLink;
@@ -8061,6 +8062,7 @@ function saveExpense() {
         controls.noticeAdd.disabled = !connected || !readyUnit || !unit || unit.tenantPortalEnabled !== true;
         renderTenantPortalNotices(unit);
         if (message) controls.status.textContent = message;
+        else if (!isLocalPortalPreview()) controls.status.textContent = "Prévia visual publicada. Para testar ações, use o ambiente local com Firebase Emulator.";
         else if (!connected) controls.status.textContent = "Status: desconectado do emulador · Último acesso: não disponível";
         else if (!readyUnit) controls.status.textContent = "Status: salve um contrato ativo com data de início e e-mail do inquilino · Último acesso: não disponível";
         else controls.status.textContent = "Status: conectado ao emulador · verificando esta unidade… · Último acesso: ainda não registrado";
