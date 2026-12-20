@@ -1,6 +1,23 @@
 {
   "indexes": [
     {
+      "collectionGroup": "tenantInvitations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "workspaceId", "order": "ASCENDING" },
+        { "fieldPath": "unitId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "tenantInvitations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "workspaceId", "order": "ASCENDING" },
+        { "fieldPath": "unitId", "order": "ASCENDING" },
+        { "fieldPath": "contractId", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "tenantRequests",
       "queryScope": "COLLECTION",
       "fields": [

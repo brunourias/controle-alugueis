@@ -20,6 +20,30 @@
     return app;
   }
 
+  // Public Firebase web configuration is not a secret. Production access is
+  // still authorized by Firebase Auth and Firestore Security Rules.
+  const PRODUCTION_CONFIG = {
+    apiKey: 'AIzaSyC9G72amaYJ4CiBgNcyMcNyi1MDva_8J1I',
+    authDomain: 'controle-alugueis-38871.firebaseapp.com',
+    projectId: 'controle-alugueis-38871',
+    storageBucket: 'controle-alugueis-38871.firebasestorage.app',
+    messagingSenderId: '36592018809',
+    appId: '1:36592018809:web:c4d7237fbfba0901487ba8'
+  };
+  const PRODUCTION_HOSTS = new Set(['brunourias.github.io']);
+
+  function isProductionHost() {
+    return !!(root.location && PRODUCTION_HOSTS.has(root.location.hostname));
+  }
+
+  function appForCurrentEnvironment() {
+    if (root.location && ['localhost', '127.0.0.1'].includes(root.location.hostname)) return emulatorApp();
+    if (!isProductionHost()) throw new Error('Portal indisponível neste domínio. Acesse pelo endereço oficial do Meu Aluguel.');
+    if (!root.firebase) throw new Error('SDK Firebase indisponível.');
+    return root.firebase.apps.find(item => item.name === 'tenant-portal-production') ||
+      root.firebase.initializeApp(PRODUCTION_CONFIG, 'tenant-portal-production');
+  }
+
   function secureToken() {
     const bytes = root.crypto.getRandomValues(new Uint8Array(32));
     return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
@@ -357,7 +381,7 @@
   }
 
   const api = {
-    emulatorApp, connectDemoOwner, enableTenantPortal, createTenantInvitation,
+    emulatorApp, appForCurrentEnvironment, isProductionHost, connectDemoOwner, enableTenantPortal, createTenantInvitation,
     validateTenantInvitation, acceptTenantInvitation, revokeTenantAccess,
     revokeTenantPortal, getTenantPortalStatus, getTenantContractView, getTenantAccessStatus,
     createTenantMaintenanceRequest, listTenantMaintenanceRequests, listTenantMaintenanceRequestsForOwner,

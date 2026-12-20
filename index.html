@@ -15,7 +15,7 @@
         <link rel="manifest" href="manifest.json" />
         <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
         <link rel="apple-touch-icon" href="icons/icon-192.png" />
-        <link rel="stylesheet" href="styles.css?v=351" />
+        <link rel="stylesheet" href="styles.css?v=352" />
     
 <style>
     /* Histórico de contratos */
@@ -442,7 +442,7 @@
                 <details class="settings-panel" id="tenantPortalPanel">
                     <summary><span class="settings-panel-icon">🔐</span><span><strong>Portal do Inquilino</strong><small>Acesso individual ao contrato</small></span></summary>
                     <div class="settings-panel-content">
-                        <p class="field-help" role="status"><strong>Portal em validação.</strong> A interface está disponível para visualização; as ações funcionais permanecem restritas aos emuladores locais e não alteram dados de produção.</p>
+                        <p id="tenantPortalSafetyNote" class="field-help" role="status"><strong>Portal do Inquilino.</strong> Convites e dados são protegidos pelas regras do Firebase e ficam vinculados à unidade, ao e-mail autorizado e ao contrato ativo.</p>
                         <p id="tenantPortalContext" class="field-help"></p>
                         <label>Minha chave PIX (opcional)<input type="text" id="tenantPortalPixKey" maxlength="180" autocomplete="off" placeholder="CPF, e-mail, telefone ou chave aleatória" /></label>
                         <p class="field-help">O inquilino apenas copia esta chave e faz o pagamento no aplicativo do banco. O portal não inicia nem confirma pagamentos.</p>
@@ -1181,8 +1181,8 @@
         <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
         <button id="mobileAddUnit" class="mobile-fab" type="button" aria-label="Nova unidade" title="Nova unidade">+</button>
 
-    <script src="energy-calculations.js?v=351"></script>
-    <script src="inquilino/tenant-invitations.js?v=20261220"></script>
-    <script src="app.js?v=351"></script>
+    <script src="energy-calculations.js?v=352"></script>
+    <script src="inquilino/tenant-invitations.js?v=20261221"></script>
+    <script src="app.js?v=352"></script>
     </body>
 </html>

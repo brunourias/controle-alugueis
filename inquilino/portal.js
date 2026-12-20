@@ -51,10 +51,17 @@
       return;
     }
     try {
-      state.app = TenantInvitations.emulatorApp();
+      state.app = TenantInvitations.appForCurrentEnvironment();
       state.auth = state.app.auth();
       state.db = state.app.firestore();
       state.invitationId = new URL(location.href).searchParams.get("convite") || new URL(location.href).searchParams.get("invite") || null;
+      const environmentTag = document.querySelector("#environmentTag");
+      const environmentNotice = document.querySelector("#environmentNotice");
+      const isEmulator = ["localhost", "127.0.0.1"].includes(location.hostname);
+      if (environmentTag) environmentTag.textContent = isEmulator ? "EMULADOR LOCAL" : "PORTAL SEGURO";
+      if (environmentNotice) environmentNotice.textContent = isEmulator
+        ? "Ambiente local de validação. Os dados vêm somente do Firebase Emulator; nenhuma informação de produção é usada."
+        : "Acesso vinculado ao seu contrato. Você só verá as informações autorizadas para sua conta.";
       state.auth.onAuthStateChanged(user => {
         state.user = user;
         stopAccessListener();
@@ -75,13 +82,13 @@
         if (state.invitationId) validateInvitation(); else loadContracts();
       });
     } catch (error) {
-      renderFatal(error.message || "O portal está disponível somente em localhost com os emuladores ativos.");
+      renderFatal(error.message || "Não foi possível conectar ao serviço de acesso do portal.");
     }
   }
 
   function renderFatal(message) {
     navEl.hidden = true;
-    appEl.innerHTML = `<section class="auth-card"><div class="eyebrow">PORTAL DO INQUILINO</div><h1>Não foi possível conectar</h1><p class="muted">${escapeHtml(message)}</p><p class="small muted">Endereço: ${escapeHtml(location.origin)} · Firestore Emulator: 127.0.0.1:8787 · Auth Emulator: 127.0.0.1:9099</p></section>`;
+    appEl.innerHTML = `<section class="auth-card"><div class="eyebrow">PORTAL DO INQUILINO</div><h1>Não foi possível conectar</h1><p class="muted">${escapeHtml(message)}</p><p class="small muted">Endereço: ${escapeHtml(location.origin)}</p></section>`;
   }
 
   function renderLogin() {

@@ -8037,7 +8037,8 @@ function saveExpense() {
             preview: document.getElementById("tenantPortalPreview"), revoke: document.getElementById("tenantPortalRevoke"),
             noticeTitle: document.getElementById("tenantPortalNoticeTitle"), noticeMessage: document.getElementById("tenantPortalNoticeMessage"),
             noticeAdd: document.getElementById("tenantPortalNoticeAdd"), noticesList: document.getElementById("tenantPortalNoticesList"),
-            requestsList: document.getElementById("tenantPortalRequestsList")
+            requestsList: document.getElementById("tenantPortalRequestsList"),
+            safetyNote: document.getElementById("tenantPortalSafetyNote")
         };
     }
 
@@ -8045,24 +8046,53 @@ function saveExpense() {
         return editingId ? state.units.find(function (item) { return item.id === editingId; }) : null;
     }
 
+    function tenantPortalWorkspaceId() {
+        return isLocalPortalPreview()
+            ? (window.TenantInvitations && window.TenantInvitations.demoWorkspaceId)
+            : cloudWorkspaceId;
+    }
+
+    function tenantPortalInvitationUrl(invitationId) {
+        var url = new URL("inquilino/", window.location.href);
+        url.searchParams.set("convite", String(invitationId || ""));
+        return url.href;
+    }
+
+    function activateTenantPortalCloudContext() {
+        if (isLocalPortalPreview()) return !!(tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser && tenantPortalEmulatorDb);
+        if (!window.TenantInvitations || !window.TenantInvitations.isProductionHost()) return false;
+        if (!firebaseUser || !firebaseAuth || !firebaseDb || !cloudWorkspaceReady || !cloudWorkspaceId) return false;
+        tenantPortalEmulatorApp = firebaseAuth.app;
+        tenantPortalEmulatorAuth = firebaseAuth;
+        tenantPortalEmulatorDb = firebaseDb;
+        return true;
+    }
+
     function renderTenantPortalPanel(message) {
         var controls = tenantPortalElements();
         if (!controls.status) return;
+        activateTenantPortalCloudContext();
         var unit = selectedTenantPortalUnit();
         var connected = !!(tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser);
         var readyUnit = !!(unit && String(unit.tenantName || "").trim() && String(unit.tenantEmail || "").trim() && unit.currentContractId);
-        controls.connect.textContent = connected ? "Desconectar teste local" : "Conectar proprietário de teste";
-        controls.connect.disabled = !connected && !isLocalPortalPreview();
+        if (controls.safetyNote) controls.safetyNote.textContent = isLocalPortalPreview()
+            ? "Teste local isolado: as ações usam exclusivamente os emuladores Firebase deste computador."
+            : "Convites e dados são protegidos pelas regras do Firebase e ficam vinculados à unidade, ao e-mail autorizado e ao contrato ativo.";
+        controls.connect.textContent = isLocalPortalPreview()
+            ? (connected ? "Desconectar teste local" : "Conectar proprietário de teste")
+            : (connected ? "Conta administrativa conectada" : "Entre na conta e selecione um empreendimento");
+        controls.connect.disabled = !isLocalPortalPreview();
         controls.enable.disabled = !connected || !readyUnit;
         controls.invite.disabled = !connected || !readyUnit;
         controls.copy.disabled = !tenantPortalLastInvitationLink;
         controls.revoke.disabled = !connected || !readyUnit;
-        controls.whatsapp.disabled = true;
+        controls.whatsapp.disabled = isLocalPortalPreview() || !tenantPortalLastInvitationLink;
         controls.preview.disabled = true;
         controls.noticeAdd.disabled = !connected || !readyUnit || !unit || unit.tenantPortalEnabled !== true;
         renderTenantPortalNotices(unit);
         if (message) controls.status.textContent = message;
-        else if (!isLocalPortalPreview()) controls.status.textContent = "Prévia visual publicada. Para testar ações, use o ambiente local com Firebase Emulator.";
+        else if (!isLocalPortalPreview() && connected) controls.status.textContent = "Conectado à nuvem · portal vinculado à conta e ao contrato selecionado.";
+        else if (!isLocalPortalPreview()) controls.status.textContent = "Entre na conta e selecione um empreendimento para habilitar o portal.";
         else if (!connected) controls.status.textContent = "Status: desconectado do emulador · Último acesso: não disponível";
         else if (!readyUnit) controls.status.textContent = "Status: salve um contrato ativo com data de início e e-mail do inquilino · Último acesso: não disponível";
         else controls.status.textContent = "Status: conectado ao emulador · verificando esta unidade… · Último acesso: ainda não registrado";
@@ -8095,7 +8125,7 @@ function saveExpense() {
 
     function tenantPortalLocalData(unit) {
         return {
-            workspaceId: window.TenantInvitations.demoWorkspaceId,
+            workspaceId: tenantPortalWorkspaceId(),
             ownerId: tenantPortalEmulatorAuth.currentUser.uid,
             unitId: String(unit.id), contractId: String(unit.currentContractId || ""),
             tenantPortalEnabled: unit.tenantPortalEnabled === true,
@@ -8108,8 +8138,10 @@ function saveExpense() {
     }
 
     function scheduleTenantPortalProjectionSync() {
-        if (!isLocalPortalPreview() || !window.TenantInvitations || !tenantPortalEmulatorDb ||
-            !tenantPortalEmulatorAuth || !tenantPortalEmulatorAuth.currentUser) return;
+        if (!window.TenantInvitations) return;
+        if (isLocalPortalPreview()) {
+            if (!tenantPortalEmulatorDb || !tenantPortalEmulatorAuth || !tenantPortalEmulatorAuth.currentUser) return;
+        } else if (!activateTenantPortalCloudContext()) return;
         clearTimeout(tenantPortalProjectionTimer);
         tenantPortalProjectionTimer = setTimeout(async function () {
             // Read each local unit id in the demo workspace so a contract that
@@ -8269,6 +8301,7 @@ function saveExpense() {
 
     async function refreshTenantPortalStatus() {
         var requestId = ++tenantPortalStatusRequest;
+        activateTenantPortalCloudContext();
         var unit = selectedTenantPortalUnit();
         if (!tenantPortalEmulatorDb || !tenantPortalEmulatorAuth || !tenantPortalEmulatorAuth.currentUser || !unit) {
             renderTenantPortalPanel();
@@ -8278,7 +8311,7 @@ function saveExpense() {
         if (!unit.currentContractId) {
             try {
                 var historicalRequests = await window.TenantInvitations.listTenantMaintenanceRequestsForOwner(
-                    tenantPortalEmulatorDb, window.TenantInvitations.demoWorkspaceId, String(unit.id), tenantPortalEmulatorAuth
+                    tenantPortalEmulatorDb, tenantPortalWorkspaceId(), String(unit.id), tenantPortalEmulatorAuth
                 );
                 if (requestId === tenantPortalStatusRequest && selectedTenantPortalUnit() === unit) renderTenantPortalRequests(historicalRequests);
                 renderTenantPortalPanel("Sem contrato ativo: solicitações anteriores continuam disponíveis para consulta.");
@@ -8290,29 +8323,33 @@ function saveExpense() {
         try {
             var result = await window.TenantInvitations.getTenantPortalStatus(
                 tenantPortalEmulatorDb,
-                { workspaceId: window.TenantInvitations.demoWorkspaceId, unitId: String(unit.id) },
+                { workspaceId: tenantPortalWorkspaceId(), unitId: String(unit.id) },
                 tenantPortalEmulatorAuth
             );
             if (requestId !== tenantPortalStatusRequest || selectedTenantPortalUnit() !== unit) return;
             var tenantRequests = await window.TenantInvitations.listTenantMaintenanceRequestsForOwner(
-                tenantPortalEmulatorDb, window.TenantInvitations.demoWorkspaceId, String(unit.id), tenantPortalEmulatorAuth
+                tenantPortalEmulatorDb, tenantPortalWorkspaceId(), String(unit.id), tenantPortalEmulatorAuth
             );
             if (requestId !== tenantPortalStatusRequest || selectedTenantPortalUnit() !== unit) return;
             renderTenantPortalRequests(tenantRequests);
-            controls.enable.textContent = result.enabled ? "Atualizar dados do contrato" : "Habilitar portal no emulador";
+            controls.enable.textContent = result.enabled
+                ? "Atualizar dados do contrato"
+                : (isLocalPortalPreview() ? "Habilitar portal no emulador" : "Habilitar Portal do Inquilino");
             controls.enable.disabled = false;
             controls.invite.disabled = !result.enabled;
             controls.revoke.disabled = !result.enabled && !result.invitation;
             controls.preview.disabled = result.status !== "pending";
             controls.noticeAdd.disabled = !result.enabled;
             if (result.invitation) {
-                tenantPortalLastInvitationLink = window.location.origin + "/inquilino/?convite=" + encodeURIComponent(result.invitation.id);
+                tenantPortalLastInvitationLink = tenantPortalInvitationUrl(result.invitation.id);
                 controls.copy.disabled = result.status !== "pending";
+                controls.whatsapp.disabled = isLocalPortalPreview() || result.status !== "pending";
                 var labels = { pending: "convite aguardando ativação", accepted: "acesso ativado", revoked: "acesso revogado", expired: "convite expirado" };
                 controls.status.textContent = "Status: " + (labels[result.status] || result.status) + " · validade: 72 horas · último acesso: não registrado";
             } else {
                 tenantPortalLastInvitationLink = "";
                 controls.copy.disabled = true;
+                controls.whatsapp.disabled = true;
                 controls.preview.disabled = true;
                 controls.status.textContent = "Status: " + (result.enabled ? "portal habilitado; convite ainda não gerado" : "desabilitado") + " · último acesso: não registrado";
             }
@@ -8327,6 +8364,12 @@ function saveExpense() {
         Object.keys(controls).forEach(function (key) { if (controls[key]) controls[key].dataset.bound = "true"; });
         controls.connect.addEventListener("click", async function () {
             try {
+                if (!isLocalPortalPreview()) {
+                    if (!activateTenantPortalCloudContext()) throw new Error("Entre na conta do proprietário e escolha o empreendimento antes de habilitar o Portal do Inquilino.");
+                    renderTenantPortalPanel("Conta administrativa conectada à nuvem para este empreendimento.");
+                    await refreshTenantPortalStatus();
+                    return;
+                }
                 if (tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser) {
                     await tenantPortalEmulatorAuth.signOut();
                     tenantPortalEmulatorApp = tenantPortalEmulatorAuth = tenantPortalEmulatorDb = null;
@@ -8359,7 +8402,7 @@ function saveExpense() {
             var unit = selectedTenantPortalUnit(); if (!unit) return;
             try {
                 var result = await window.TenantInvitations.createTenantInvitation(tenantPortalEmulatorDb, tenantPortalLocalData(unit), tenantPortalEmulatorAuth);
-                tenantPortalLastInvitationLink = window.location.origin + "/inquilino/?convite=" + encodeURIComponent(result.id);
+                tenantPortalLastInvitationLink = tenantPortalInvitationUrl(result.id);
                 await refreshTenantPortalStatus();
                 notifyUser("Convite de teste criado no Firebase Emulator. Abra o link local neste computador para validar o fluxo.");
             } catch (error) { renderTenantPortalPanel("Não foi possível gerar convite: " + (error.message || error)); }
@@ -8370,7 +8413,14 @@ function saveExpense() {
             catch (error) {
                 var field = document.createElement("textarea"); field.value = tenantPortalLastInvitationLink; document.body.appendChild(field); field.select(); document.execCommand("copy"); field.remove();
             }
-            notifyUser("Link local copiado. Ele só pode ser testado neste ambiente e não deve ser enviado ao inquilino.");
+            notifyUser(isLocalPortalPreview()
+                ? "Link local copiado. Ele só funciona neste ambiente de teste."
+                : "Link do convite copiado; ele vale por 72 horas e aceita apenas o e-mail autorizado.");
+        });
+        controls.whatsapp.addEventListener("click", function () {
+            if (!tenantPortalLastInvitationLink || isLocalPortalPreview()) return;
+            var message = "Olá! Para acessar o Portal do Inquilino do seu contrato, abra este link e entre com o e-mail autorizado: " + tenantPortalLastInvitationLink;
+            window.open("https://wa.me/?text=" + encodeURIComponent(message), "_blank", "noopener,noreferrer");
         });
         controls.preview.addEventListener("click", function () {
             if (!tenantPortalLastInvitationLink) return;
@@ -8423,7 +8473,7 @@ function saveExpense() {
             if (!unit || !confirm("Revogar convites e acesso desta unidade no emulador local?")) return;
             try {
                 await window.TenantInvitations.revokeTenantPortal(tenantPortalEmulatorDb, {
-                    workspaceId: window.TenantInvitations.demoWorkspaceId, unitId: String(unit.id)
+                    workspaceId: tenantPortalWorkspaceId(), unitId: String(unit.id), contractId: String(unit.tenantPortalContractId || unit.currentContractId || "")
                 }, tenantPortalEmulatorAuth);
                 tenantPortalLastInvitationLink = "";
                 await refreshTenantPortalStatus();
