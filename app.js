@@ -8082,7 +8082,7 @@ function saveExpense() {
         controls.copy.disabled = false;
         controls.revoke.disabled = !connected;
         controls.whatsapp.disabled = false;
-        controls.preview.disabled = true;
+        controls.preview.disabled = false;
         controls.noticeAdd.disabled = !connected || !readyUnit || !unit || unit.tenantPortalEnabled !== true;
         renderTenantPortalNotices(unit);
         if (message) controls.status.textContent = message;
@@ -8337,7 +8337,10 @@ function saveExpense() {
             controls.enable.title = unitReady ? "" : (!unit.currentContractId ? "Salve um contrato ativo nesta unidade" : !String(unit.tenantName || "").trim() ? "Cadastre e salve o nome do inquilino" : "Cadastre e salve o e-mail autorizado do inquilino");
             controls.invite.disabled = !tenantPortalEmulatorAuth || !tenantPortalEmulatorAuth.currentUser;
             controls.revoke.disabled = !result.enabled && !result.invitation;
-            controls.preview.disabled = result.status !== "pending";
+            controls.preview.disabled = false;
+            controls.preview.title = result.status === "pending"
+                ? "Abrir o portal usando o convite pendente"
+                : "Abrir o aplicativo do inquilino";
             controls.noticeAdd.disabled = !result.enabled;
             if (result.invitation) {
                 tenantPortalLastInvitationLink = tenantPortalInvitationUrl(result.invitation.id);
@@ -8349,7 +8352,8 @@ function saveExpense() {
                 tenantPortalLastInvitationLink = "";
                 controls.copy.disabled = true;
                 controls.whatsapp.disabled = true;
-                controls.preview.disabled = true;
+                controls.preview.disabled = false;
+                controls.preview.title = "Abrir o aplicativo do inquilino";
                 controls.status.textContent = "Status: " + (result.enabled ? "portal habilitado; convite ainda não gerado" : "desabilitado") + " · último acesso: não registrado";
             }
             if (!unitReady) controls.status.textContent = !unit.currentContractId
@@ -8444,8 +8448,9 @@ function saveExpense() {
             window.open("https://wa.me/?text=" + encodeURIComponent(message), "_blank", "noopener,noreferrer");
         });
         controls.preview.addEventListener("click", function () {
-            if (!tenantPortalLastInvitationLink) { renderTenantPortalPanel("Gere um convite antes de visualizar o portal."); return; }
-            window.open(tenantPortalLastInvitationLink, "_blank", "noopener,noreferrer");
+            var previewUrl = tenantPortalLastInvitationLink || new URL("inquilino/", window.location.href).href;
+            var opened = window.open(previewUrl, "_blank", "noopener,noreferrer");
+            if (!opened) renderTenantPortalPanel("O navegador bloqueou a nova janela. Permita pop-ups para abrir o Portal do Inquilino.");
         });
         controls.noticeAdd.addEventListener("click", function () {
             var unit = selectedTenantPortalUnit();
