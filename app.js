@@ -3973,7 +3973,14 @@ var historyRent = document.getElementById("historyRent");
         var balanceDueDate = payment && isValidDateValue(payment.balanceDueDate)
             ? payment.balanceDueDate
             : "";
-        if (balanceDueDate && partialPaymentInfo(unit, month)) {
+        // Avoid calling partialPaymentInfo here: it also asks for the late
+        // charge breakdown, which comes back through dueDateForCollection.
+        // Checking the remaining principal directly preserves the agreement
+        // date without recursing when a partial payment has a balance due date.
+        var remainingPrincipal = payment && Array.isArray(payment.partialPayments)
+            ? Math.max(0, Number(rentForMonth(unit, selectedYear, month)) - paymentPrincipalReceived(payment))
+            : 0;
+        if (balanceDueDate && remainingPrincipal > 0.009) {
             return new Date(balanceDueDate + "T00:00:00");
         }
         return dueDateFor(unit, month);
@@ -4025,58 +4032,25 @@ var historyRent = document.getElementById("historyRent");
         var originalRent = Math.max(0, Number(rentForMonth(unit, selectedYear, month)) || 0);
         var payment = getPaymentRecord(unit, selectedYear, month);
         var allEntries = payment && Array.isArray(payment.partialPayments) ? payment.partialPayments : [];
-        var entries = allEntries.filter(function (entry, index) {
-            if (index === ignoredEntryIndex) return false;
-            var entryDate = entry && entry.paidAt ? new Date(entry.paidAt) : null;
-            if (!entryDate || isNaN(entryDate.getTime())) return true;
-            entryDate.setHours(0, 0, 0, 0);
-            return entryDate <= target;
-        });
-        var receivedPrincipal = paymentPrincipalReceived({ partialPayments: entries });
-        var balance = Math.max(0, originalRent - receivedPrincipal);
-        var fineRate = Math.max(0, Number(state.settings.finePercent) || 0) / 100;
-        var monthlyInterestRate = Math.max(0, Number(state.settings.dailyInterestPercent) || 0) / 100;
-        var dailyInterestRate = monthlyInterestRate / 30;
-
-        var hasFineSettlement = entries.some(function (entry) {
-            return Number(entry && entry.fineAmount) > 0 ||
-                !!(entry && entry.fineWaived === true);
-        });
-        var latestInterestSettlementDate = entries.reduce(function (value, entry) {
-            // Uma dispensa explícita encerra a cobrança de juros até aquela
-            // baixa. A partir dela, juros futuros incidem somente sobre o
-            // saldo remanescente e não cobram novamente o período dispensado.
-            if (Number(entry && entry.interestAmount) <= 0 &&
-                !(entry && entry.interestWaived === true)) return value;
-            var candidate = entry && entry.paidAt ? new Date(entry.paidAt) : null;
-            if (!candidate || isNaN(candidate.getTime())) return value;
-            candidate.setHours(0, 0, 0, 0);
-            return !value || candidate > value ? candidate : value;
-        }, null);
-        var interestStart = latestInterestSettlementDate && latestInterestSettlementDate > due
-            ? latestInterestSettlementDate
-            : due;
-        var days = Math.max(0, Math.floor((target - interestStart) / 86400000));
-        var overdue = target > due;
-        var fineAmount = overdue && !hasFineSettlement ? balance * fineRate : 0;
-        var interestAmount = overdue ? balance * dailyInterestRate * days : 0;
-        var chargesAmount = fineAmount + interestAmount;
-
-        return {
-            days: days,
-            overdue: overdue,
+        if (!window.TenantLateCharges || typeof window.TenantLateCharges.calculate !== "function") return null;
+        return window.TenantLateCharges.calculate({
+            dueDate: due,
             calculationDate: target,
-            interestStart: interestStart,
-            rentAmount: balance,
-            originalRentAmount: originalRent,
-            receivedPrincipal: receivedPrincipal,
-            fineRate: fineRate,
-            monthlyInterestRate: monthlyInterestRate,
-            fineAmount: fineAmount,
-            interestAmount: interestAmount,
-            chargesAmount: chargesAmount,
-            totalAmount: balance + chargesAmount
-        };
+            principalAmount: originalRent,
+            payments: allEntries.map(function (entry) {
+                return {
+                    paidAt: entry && entry.paidAt,
+                    principal: entry && entry.rentAmount,
+                    fine: entry && entry.fineAmount,
+                    interest: entry && entry.interestAmount,
+                    fineWaived: entry && entry.fineWaived === true,
+                    interestWaived: entry && entry.interestWaived === true
+                };
+            }),
+            finePercent: state.settings.finePercent,
+            dailyInterestPercent: state.settings.dailyInterestPercent,
+            ignoredEntryIndex: ignoredEntryIndex
+        });
     }
     function updatedAmount(unit, month) {
         var breakdown = lateChargeBreakdown(unit, month);
@@ -8143,7 +8117,6 @@ function saveExpense() {
     function tenantPortalLocalData(unit) {
         return {
             workspaceId: tenantPortalWorkspaceId(),
-            ownerId: tenantPortalEmulatorAuth.currentUser.uid,
             unitId: String(unit.id), contractId: String(unit.currentContractId || ""),
             tenantPortalEnabled: unit.tenantPortalEnabled === true,
             tenantPortalContractId: String(unit.tenantPortalContractId || ""),
@@ -8219,7 +8192,7 @@ function saveExpense() {
                 var ambiguous = explicitIds.some(function (id) { return id !== expectedContractId; }) ||
                     (overlappingHistory && !explicitIds.length) ||
                     (!!(unit.lateContractIds && unit.lateContractIds[key]) && unit.lateContractIds[key] !== expectedContractId);
-                var due = dueDateFor(unit, month);
+                var due = dueDateForCollection(unit, month);
                 var dueDate = due && !isNaN(due.getTime()) ? localDateValue(due) : "";
                 var status = displayStatus(unit, month);
                 var partial = partialPaymentInfo(unit, month);
@@ -8229,7 +8202,8 @@ function saveExpense() {
                     return {
                         paidAt: String(entry.paidAt || ""), principal: Math.max(0, Number(entry.rentAmount) || 0),
                         fine: Math.max(0, Number(entry.fineAmount) || 0), interest: Math.max(0, Number(entry.interestAmount) || 0),
-                        total: Math.max(0, Number(entry.totalAmount) || Number(entry.rentAmount) || 0)
+                        total: Math.max(0, Number(entry.totalAmount) || Number(entry.rentAmount) || 0),
+                        fineWaived: entry.fineWaived === true, interestWaived: entry.interestWaived === true
                     };
                 });
                 if (!payments.length && payment && (status === "pago" || status === "pago-atrasado")) payments.push({
@@ -8274,6 +8248,10 @@ function saveExpense() {
         return {
             propertyName: empreendimentoName(unit.empreendimentoId),
             rent: Math.max(0, Number(unit.rent) || 0), dueDay: Number(unit.dueDay) || null,
+            chargesPolicy: {
+                finePercent: Math.max(0, Number(state.settings.finePercent) || 0),
+                dailyInterestPercent: Math.max(0, Number(state.settings.dailyInterestPercent) || 0)
+            },
             startDate: String(unit.startDate || ""), endDate: String(unit.endDate || ""),
             installments: installments,
             utilities: buildTenantUtilityProjection(unit),

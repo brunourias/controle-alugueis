@@ -13,6 +13,7 @@
   const state = { app: null, auth: null, db: null, user: null, invitationId: null, invitation: null,
     contracts: [], views: new Map(), requests: new Map(), selectedContractId: null, unsubscribe: null, viewUnsubscribes: [], tab: "inicio", busy: false };
   let installPrompt = null;
+  let chargeRefreshTimer = null;
 
   const money = value => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const escapeHtml = value => String(value == null ? "" : value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -35,7 +36,12 @@
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => toastEl.classList.remove("visible"), 3600);
   };
-  const currentView = () => state.views.get(state.selectedContractId) || null;
+  const currentView = () => {
+    const view = state.views.get(state.selectedContractId) || null;
+    return view && window.TenantLateCharges && typeof window.TenantLateCharges.refreshProjection === "function"
+      ? window.TenantLateCharges.refreshProjection(view, new Date())
+      : view;
+  };
   const sortedInstallments = view => (view && Array.isArray(view.installments) ? [...view.installments] : []).sort((a, b) => String(b.period).localeCompare(String(a.period)));
   const paymentAlerts = view => (window.TenantPaymentAlerts && typeof window.TenantPaymentAlerts.list === "function" ? window.TenantPaymentAlerts.list(view) : []).map(row => ({
       ...row,
@@ -334,6 +340,16 @@
     appEl.innerHTML = `${contractPicker()}${panels[tab] || panels.inicio}<div class="account-footer"><span>${escapeHtml(state.user.email)}</span><button class="text-button" type="button" data-action="logout">Sair</button></div>`;
   }
 
+  function scheduleChargeRefresh() {
+    clearTimeout(chargeRefreshTimer);
+    const now = new Date();
+    const nextLocalDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+    chargeRefreshTimer = setTimeout(() => {
+      if (state.user && currentView()) renderPortal(state.tab);
+      scheduleChargeRefresh();
+    }, Math.max(1000, nextLocalDay.getTime() - now.getTime()));
+  }
+
   function renderHome(view) {
     const installments = sortedInstallments(view);
     const current = installments.find(item => item.period === new Date().toISOString().slice(0, 7)) || installments.find(item => Number(item.balance) > 0) || installments[0];
@@ -354,7 +370,7 @@
 
   function renderInstallments(view) {
     const items = sortedInstallments(view);
-    return `<div class="eyebrow">ACOMPANHAMENTO FINANCEIRO</div><h1>Parcelas</h1><p class="muted">Valores e situações publicados para este contrato.</p>${items.length ? items.map(item => installmentCard(item, false)).join("") : `<section class="empty-card">Nenhuma parcela foi disponibilizada ainda.</section>`}<p class="small muted">Juros e multa são os valores registrados pelo proprietário. Este portal não altera nem recalcula cobranças.</p>`;
+    return `<div class="eyebrow">ACOMPANHAMENTO FINANCEIRO</div><h1>Parcelas</h1><p class="muted">Valores e situações do seu contrato.</p>${items.length ? items.map(item => installmentCard(item, false)).join("") : `<section class="empty-card">Nenhuma parcela foi disponibilizada ainda.</section>`}<p class="small muted">Em parcelas abertas, juros e multa são recalculados até hoje conforme as taxas configuradas pelo proprietário. Os pagamentos registrados não são alterados.</p>`;
   }
 
   function renderUtilities(view) {
@@ -513,6 +529,10 @@
   });
   installHelp.addEventListener("click", event => { if (event.target.closest("[data-install-close]")) closeInstallHelp(); });
   window.addEventListener("keydown", event => { if (event.key === "Escape" && !installHelp.hidden) closeInstallHelp(); });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.user && currentView()) renderPortal(state.tab);
+  });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+  scheduleChargeRefresh();
   initialize();
 })();

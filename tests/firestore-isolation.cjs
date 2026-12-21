@@ -76,6 +76,13 @@ async function main() {
   const joaoInvite = doc(joao, `tenantInvitations/${invitationId}`);
   const joaoAccess = doc(joao, `tenantAccess/tenant-joao/contracts/${contractId}`);
 
+  await assertFails(updateDoc(doc(owner, `tenantViews/${contractId}`), {
+    chargesPolicy: { finePercent: 101, dailyInterestPercent: 1 }
+  }), 'projeção rejeita percentual de encargos fora do limite');
+  await assertSucceeds(updateDoc(doc(owner, `tenantViews/${contractId}`), {
+    chargesPolicy: { finePercent: 10, dailyInterestPercent: 1 }
+  }), 'proprietário publica somente percentuais de encargos válidos');
+
   await assertSucceeds(getDoc(joaoInvite), 'e-mail autorizado consulta convite pendente');
   await assertFails(getDoc(doc(otherEmail, `tenantInvitations/${invitationId}`)), 'e-mail divergente bloqueado');
   await assertFails(getDoc(doc(unverified, `tenantInvitations/${invitationId}`)), 'e-mail sem verificação bloqueado');
@@ -119,6 +126,9 @@ async function main() {
   await assertFails(updateDoc(doc(joao, `tenantViews/${contractId}`), { pix: { key: 'attacker@example.com' } }), 'inquilino não altera a chave PIX');
   await assertFails(updateDoc(doc(joao, `tenantViews/${contractId}`), { utilities: [] }), 'inquilino não altera rateios');
   await assertFails(updateDoc(doc(joao, `tenantViews/${contractId}`), { notices: [] }), 'inquilino não altera comunicados');
+  await assertFails(updateDoc(doc(joao, `tenantViews/${contractId}`), {
+    chargesPolicy: { finePercent: 0, dailyInterestPercent: 0 }
+  }), 'inquilino não altera a política de encargos');
   await assertFails(getDoc(doc(joao, 'tenantViews/contract-x')), 'inquilino não acessa projeção de outro proprietário');
   await assertFails(getDoc(doc(joao, `workspaces/${workspaceId}/units/${unitId}`)), 'projeção não libera documento administrativo');
 

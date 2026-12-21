@@ -12,6 +12,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function validTenantChargesPolicy(data) {
+      return !data.keys().hasAny(["chargesPolicy"]) || data.chargesPolicy == null || (
+        data.chargesPolicy is map &&
+        data.chargesPolicy.keys().hasOnly(["finePercent", "dailyInterestPercent"]) &&
+        data.chargesPolicy.keys().hasAll(["finePercent", "dailyInterestPercent"]) &&
+        data.chargesPolicy.finePercent is number && data.chargesPolicy.finePercent >= 0 && data.chargesPolicy.finePercent <= 100 &&
+        data.chargesPolicy.dailyInterestPercent is number && data.chargesPolicy.dailyInterestPercent >= 0 && data.chargesPolicy.dailyInterestPercent <= 100
+      );
+    }
+
     // Uma conta aprovada pode criar sua área. Contas antigas com perfil
     // preservado continuam ativas quando o modo de aprovação é habilitado.
     function approvedAccount() {
@@ -331,13 +341,15 @@ service cloud.firestore {
       allow list: if false;
       allow create: if signedIn() && contractManager(request.resource.data.workspaceId) &&
         request.resource.data.contractId == contractId &&
-        request.resource.data.keys().hasOnly(["ownerId", "workspaceId", "unitId", "contractId", "tenantUid", "enabled", "propertyName", "unitName", "tenantName", "tenantEmail", "rent", "dueDay", "startDate", "endDate", "installments", "utilities", "notices", "pix", "updatedAt", "joinedAt"]) &&
+        request.resource.data.keys().hasOnly(["ownerId", "workspaceId", "unitId", "contractId", "tenantUid", "enabled", "propertyName", "unitName", "tenantName", "tenantEmail", "rent", "dueDay", "startDate", "endDate", "chargesPolicy", "installments", "utilities", "notices", "pix", "updatedAt", "joinedAt"]) &&
+        validTenantChargesPolicy(request.resource.data) &&
         request.resource.data.ownerId == get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.ownerId &&
         (request.resource.data.enabled == false || currentPortalContractAfter(request.resource.data.workspaceId, request.resource.data.unitId, contractId, request.resource.data.tenantEmail));
       allow update: if signedIn() && (
         (contractManager(resource.data.workspaceId) &&
           request.resource.data.contractId == contractId &&
-          request.resource.data.keys().hasOnly(["ownerId", "workspaceId", "unitId", "contractId", "tenantUid", "enabled", "propertyName", "unitName", "tenantName", "tenantEmail", "rent", "dueDay", "startDate", "endDate", "installments", "utilities", "notices", "pix", "updatedAt", "joinedAt"]) &&
+          request.resource.data.keys().hasOnly(["ownerId", "workspaceId", "unitId", "contractId", "tenantUid", "enabled", "propertyName", "unitName", "tenantName", "tenantEmail", "rent", "dueDay", "startDate", "endDate", "chargesPolicy", "installments", "utilities", "notices", "pix", "updatedAt", "joinedAt"]) &&
+          validTenantChargesPolicy(request.resource.data) &&
           request.resource.data.ownerId == resource.data.ownerId &&
           (request.resource.data.enabled == false || currentPortalContractAfter(request.resource.data.workspaceId, request.resource.data.unitId, contractId, request.resource.data.tenantEmail))) ||
         (resource.data.enabled == true && resource.data.tenantUid == null &&

@@ -12,6 +12,7 @@ const tenantPortalIndex = readFileSync("inquilino/index.html", "utf8");
 const tenantPortal = readFileSync("inquilino/portal.js", "utf8");
 const tenantServiceWorker = readFileSync("inquilino/sw.js", "utf8");
 const tenantPaymentAlerts = readFileSync("inquilino/payment-alerts.js", "utf8");
+const tenantLateCharges = readFileSync("inquilino/late-charge-calculations.js", "utf8");
 const tenantManifest = JSON.parse(readFileSync("inquilino/manifest.webmanifest", "utf8"));
 const adminManifest = JSON.parse(readFileSync("manifest.json", "utf8"));
 
@@ -25,6 +26,7 @@ assert.match(app, /for \(var index = stack\.length - 1; index >= 0;/, "O último
 assert.match(app, /modal\.style\.zIndex = String\(1000 \+ stack\.length \* 10\)/, "Modais encadeados devem ocupar camadas crescentes");
 assert.match(app, /hasModalOpen\.removeAttribute\("aria-hidden"\)/, "Ao fechar um modal, o anterior deve voltar a ficar acessível");
 assert.doesNotThrow(() => new Function(energyCalculations), "energy-calculations.js precisa manter sintaxe válida");
+assert.doesNotThrow(() => new Function(tenantLateCharges), "late-charge-calculations.js precisa manter sintaxe válida");
 assert.match(tenantPortalStyles, /:root\{[^}]*--ink:/, "Portal do inquilino deve incluir os estilos-base e tokens visuais");
 assert.match(tenantPortalStyles, /\.auth-card[,{]/, "Login e ativação do portal devem ter layout aplicado");
 assert.match(tenantPortalStyles, /@media\(min-width:700px\)\{body\{padding-bottom:110px\}/, "O conteúdo do portal deve terminar acima da navegação fixa no desktop");
@@ -40,9 +42,16 @@ assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador na
 assert.match(tenantPortal, /Ajuda para instalar/, "Uma janela PWA genérica não deve ser identificada falsamente como Portal instalado");
 assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/, "O modo standalone pode pertencer a outro app e não confirma a instalação do portal");
 assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v15/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
-assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=15/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
-assert.match(index, /manifest\.json\?v=365/, "O app administrativo deve renovar a identidade PWA em cache");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v17/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=17/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
+assert.match(index, /manifest\.json\?v=367/, "O app administrativo deve renovar a identidade PWA em cache");
+assert.match(index, /inquilino\/late-charge-calculations\.js\?v=1/, "O administrativo deve carregar a regra compartilhada de encargos");
+assert.match(serviceWorker, /inquilino\/late-charge-calculations\.js\?v=1/, "O app administrativo deve manter a regra compartilhada disponível offline");
+assert.match(tenantPortalIndex, /late-charge-calculations\.js\?v=1/, "O portal deve carregar a mesma regra de encargos do administrativo");
+assert.match(tenantServiceWorker, /late-charge-calculations\.js\?v=1/, "O portal instalado deve manter a regra compartilhada disponível offline");
+assert.match(tenantPortal, /TenantLateCharges\.refreshProjection/, "O portal deve recalcular encargos ao mostrar a projeção");
+assert.match(tenantPortal, /function scheduleChargeRefresh\(/, "A tela aberta deve atualizar os encargos após a virada do dia");
+assert.match(tenantPortal, /Em parcelas abertas, juros e multa são recalculados até hoje/, "O portal deve explicar a data usada no cálculo atualizado");
 assert.match(index, /id="accountGateProgress"[^>]*role="status"/, "A atualização deve exibir progresso enquanto a sessão do app é verificada");
 assert.match(app, /accountGate\.classList\.toggle\("is-verifying"/, "A inicialização autenticada não pode deixar a janela toda branca durante a verificação");
 assert.match(styles, /\.account-gate\.is-verifying\s*\{\s*opacity:\s*1/s, "A camada de progresso de acesso deve permanecer visível após atualizar o PWA");
@@ -156,8 +165,8 @@ assert.match(styles, /\.status-btn\.is-partial/, "A grade deve diferenciar visua
 
 assert.match(app, /function openPartialPaymentReceipt\(/, "Cada baixa parcial deve gerar seu próprio comprovante");
 assert.match(app, /Saldo principal restante:/, "O comprovante parcial deve informar o saldo após a baixa");
-assert.match(app, /var balance = Math\.max\(0, originalRent - receivedPrincipal\)/, "Encargos devem usar o saldo principal, não o aluguel original");
-assert.match(app, /var hasFineSettlement = entries\.some/, "A multa não deve ser sugerida novamente após recebimento ou dispensa");
+assert.match(tenantLateCharges, /const balance = Math\.max\(0, originalRent - receivedPrincipal\)/, "Encargos devem usar o saldo principal, não o aluguel original");
+assert.match(tenantLateCharges, /const hasFineSettlement = payments\.some/, "A multa não deve ser sugerida novamente após recebimento ou dispensa");
 assert.match(index, /id="paymentAdjustPolicy"/, "A política de encargos após baixa parcial deve estar explícita");
 
 assert.match(app, /function editPartialPayment\(/, "Baixas parciais devem permitir correção");
@@ -295,7 +304,7 @@ assert.match(app, /balanceDueDate: settled \? ""/, "Quitação deve encerrar o v
 assert.match(app, /function historicPaymentOccurredLate\(/, "Baixa histórica deve validar atraso pela data real");
 assert.match(app, /delete historicUnit\.lateLedger\[historicPaymentAdjustContext\.key\]/, "Baixa histórica pontual deve remover marcador de atraso");
 assert.match(app, /statuses\[key\] === "atrasado" \|\|[\s\S]{0,80}y === selectedYear/, "Contador de 12 meses deve incluir atrasos persistidos de outro ano");
-assert.match(app, /latestInterestSettlementDate/, "Juros só devem reiniciar após encargos efetivamente recebidos");
+assert.match(tenantLateCharges, /latestInterestSettlementDate/, "Juros só devem reiniciar após encargos efetivamente recebidos");
 assert.match(app, /hasBalanceAgreement \? "Acordo" : "Parcial"/, "Parcela negociada deve exibir o estado Acordo");
 
 assert.match(app, /agreementToggle && agreementToggle\.checked \? agreementDueDate : ""/, "Desmarcar o acordo deve remover o vencimento específico");
@@ -310,7 +319,7 @@ assert.match(app, /entry\.interestWaived === true/, "Dispensa de juros deve rein
 assert.match(index, /id="paymentAdjustNoFine"/, "Baixa deve permitir dispensar multa");
 assert.match(app, /fineWaived: fineWaived/, "Dispensa de multa deve ser persistida no pagamento");
 assert.match(app, /entry\.fineWaived === true/, "Dispensa de multa não deve ser cobrada novamente no saldo remanescente");
-assert.match(app, /var receivedPrincipal = paymentPrincipalReceived\(\{ partialPayments: entries \}\)/, "O total em atraso deve descontar baixas parciais do principal");
+assert.match(tenantLateCharges, /receivedPrincipal = payments\.reduce/, "O cálculo compartilhado deve descontar baixas parciais do principal");
 assert.match(app, /if \(payment && isValidDateValue\(payment\.balanceDueDate\)\)/, "O total em atraso deve respeitar o vencimento acordado para o saldo");
 assert.match(app, /var partialIsLate = !!partial && daysOverdue\(unit, month\) !== null/, "Parcela parcialmente paga e vencida deve entrar no total em atraso");
 assert.match(app, /data-installment-adjust/, "Pagamento histórico deve poder ser ajustado");

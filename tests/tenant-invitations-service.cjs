@@ -14,11 +14,21 @@ async function main() {
   const auth = app.auth();
   const db = app.firestore();
   await service.connectDemoOwner(app);
+  const ownerUid = auth.currentUser.uid;
   const unitId = 'service-test-' + Date.now();
   const contractId = 'contract-service-' + Date.now();
   const unit = {
     workspaceId: service.demoWorkspaceId, ownerId: auth.currentUser.uid,
-    unitId, contractId, name: 'Unidade 03', tenantName: 'João da Silva', email: 'joao@example.com'
+    unitId, contractId, name: 'Unidade 03', tenantName: 'João da Silva', email: 'joao@example.com',
+    projection: {
+      rent: 1500, dueDay: 10,
+      chargesPolicy: { finePercent: 10, dailyInterestPercent: 1 },
+      installments: [{
+        period: '2026-12', dueDate: '2026-12-10', amount: 1500, status: 'parcial-atrasado',
+        payments: [{ paidAt: '2026-12-11', principal: 500, fine: 0, interest: 0, total: 500,
+          fineWaived: true, interestWaived: false }]
+      }]
+    }
   };
 
   await service.enableTenantPortal(db, unit, auth);
@@ -30,6 +40,35 @@ async function main() {
   assert.equal(status.enabled, true);
   assert.equal(status.status, 'pending');
   assert.equal(status.invitation.id, created.id);
+  const savedProjection = await db.collection('tenantViews').doc(contractId).get();
+  assert.deepEqual(savedProjection.data().chargesPolicy, { finePercent: 10, dailyInterestPercent: 1 });
+  assert.equal(savedProjection.data().installments[0].payments[0].fineWaived, true);
+  assert.equal(savedProjection.data().installments[0].payments[0].interestWaived, false);
+
+  // Workspace admins/operators may manage contracts without being the owner.
+  // Portal records must retain the workspace owner ID required by the rules.
+  const managerEmail = `portal-manager-${Date.now()}@example.com`;
+  const managerPassword = 'ManagerPortal#2026';
+  const managerCredential = await auth.createUserWithEmailAndPassword(managerEmail, managerPassword);
+  const managerUid = managerCredential.user.uid;
+  await auth.signOut();
+  await service.connectDemoOwner(app);
+  await db.collection('workspaces').doc(unit.workspaceId).collection('members').doc(managerUid).set({ role: 'admin', demoOnly: true });
+  await auth.signOut();
+  await auth.signInWithEmailAndPassword(managerEmail, managerPassword);
+  const delegatedUnit = {
+    workspaceId: unit.workspaceId, ownerId: managerUid,
+    unitId: 'manager-test-' + Date.now(), contractId: 'contract-manager-' + Date.now(),
+    name: 'Unidade administrada', tenantName: 'Ana Exemplo', email: 'ana@example.com'
+  };
+  await service.enableTenantPortal(db, delegatedUnit, auth);
+  const delegatedInvite = await service.createTenantInvitation(db, delegatedUnit, auth);
+  const delegatedInviteSnapshot = await db.collection('tenantInvitations').doc(delegatedInvite.id).get();
+  const delegatedView = await db.collection('tenantViews').doc(delegatedUnit.contractId).get();
+  assert.equal(delegatedInviteSnapshot.data().ownerId, ownerUid, 'convite deve usar o proprietário do workspace, não o admin operador');
+  assert.equal(delegatedView.data().ownerId, ownerUid, 'projeção deve usar o proprietário do workspace, não o admin operador');
+  await auth.signOut();
+  await service.connectDemoOwner(app);
 
   const replacement = await service.createTenantInvitation(db, unit, auth);
   assert.notEqual(replacement.id, created.id);
@@ -131,6 +170,7 @@ async function main() {
   console.log('PASS: acesso ativo registra sessão; proprietário consulta cadastro, último acesso e sessões dos últimos 30 dias.');
   console.log('PASS: Auth Emulator — e-mail verificado, convite ativado uma vez, projeção mínima lida e acesso revogado/bloqueado.');
   console.log('PASS: um convite novo permite reativar o próprio contrato após revogação; convite antigo não reativa.');
+  console.log('PASS: administrador delegado gera convite e projeção com o ownerId autorizado do workspace.');
 }
 
 main().catch(error => {

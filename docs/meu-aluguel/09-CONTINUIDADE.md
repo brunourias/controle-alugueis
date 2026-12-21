@@ -2,13 +2,13 @@
 
 ## Estado atual
 
-Branch `dev/meu-aluguel-fase1`. O Portal do Inquilino já tem fluxo funcional local entre o administrativo e a PWA: o admin habilita uma unidade/contrato no workspace fictício do Emulator, publica uma projeção mínima por contrato, cria convite de 256 bits com prazo máximo de 72 horas e pode revogar. A PWA usa uma instância Firebase separada conectada exclusivamente a Auth/Firestore Emulator.
+Branch `dev/meu-aluguel-fase1`. O Portal tem fluxo validado no Emulator e frontend publicado no GitHub Pages. O administrativo sincroniza a projeção mínima por contrato e cria/revoga convites com token de 256 bits e validade máxima de 72 horas. Em `localhost`, o Firebase aponta só para os emuladores; no domínio publicado, usa o projeto Firebase de produção e suas regras já publicadas. O ciclo real ainda aguarda validação ponta a ponta controlada.
 
-O PWA (`inquilino/`) não usa dados fictícios de parcelas. Login Google passa pelo Auth Emulator; o token precisa corresponder ao e-mail verificado do convite. A aceitação altera convite, acesso e projeção em uma transação; a sessão persiste, a PWA lista os contratos autorizados, lê a projeção segura e acompanha revogação em tempo real. Telas implementadas: início, parcelas, recibos registrados, resumo do contrato e PIX. Se a projeção de determinado mês for ambígua, os valores são ocultados e a tela pede conferência, evitando números inventados.
+O PWA (`inquilino/`) não contém parcelas fictícias. No Emulator, login Google e convite são simulados; em produção, o mesmo fluxo usa Firebase Auth/Firestore do projeto. O token precisa corresponder ao e-mail verificado. A aceitação altera convite, acesso e projeção em uma transação; a sessão persiste, a PWA lista contratos autorizados, lê a projeção segura e acompanha revogação. Telas: início, parcelas, rateios, avisos, recibos, contrato/manutenção e PIX. Se uma competência for ambígua, os valores são ocultados e a tela pede conferência.
 
 O acesso local não utiliza Firebase de produção. As regras impedem o inquilino de ler o documento administrativo, acessar outro UID/contrato ou reativar acesso revogado sem convite novo. Encerrar/substituir o contrato invalida o acesso pela identidade contratual e pelo opt-in da unidade.
 
-No administrativo, “Visualizar portal” abre o convite pendente na PWA local. Como a sessão Auth do proprietário pode ser compartilhada entre abas, a PWA descarta especificamente essa sessão de proprietário antes de permitir o login Google do inquilino. Erros de leitura por e-mail incorreto são apresentados sem expor o conteúdo do convite. Após salvar no administrativo local, uma fila debounce atualiza as projeções habilitadas no Emulator; encerramento, troca ou desativação do contrato revoga o acesso antigo. A PWA assina a projeção por contrato para refletir as mudanças sem recarregar.
+No administrativo, “Visualizar portal” abre o convite na PWA. Em prévia local, a sessão usa os emuladores. A PWA descarta a sessão do proprietário de demonstração antes do login do inquilino. Erros de e-mail incorreto não expõem o convite. Ao salvar, o administrativo agenda uma sincronização das unidades habilitadas no Firebase selecionado; encerramento/troca/desativação revoga o vínculo antigo. A sincronização faz uma varredura de unidades em cada salvamento, então deve ser reduzida a mudanças por unidade antes de escalar.
 
 O cadastro da unidade e o novo relatório “Uso do Portal do Inquilino” mostram se o convite está pendente ou se o acesso foi ativado, a última sessão registrada e o total de acessos nos últimos 30 dias. O relatório percorre as unidades do empreendimento selecionado. Ao carregar contratos autorizados, a PWA grava um evento mínimo (UID, contrato e horário de servidor), uma vez por contrato em cada sessão da aba. Só o próprio UID pode criar o evento; somente gestores do workspace podem consultá-lo; o evento não pode ser editado e novos eventos são bloqueados após revogação. O painel consulta até 100 eventos recentes por contrato.
 
@@ -38,6 +38,13 @@ A revisão da projeção financeira adicionou testes determinísticos de reajust
 - O teste SDK confirma remoção de um comunicado na sincronização posterior.
 - `node tests/contract-identity.cjs`, `node tests/tenant-access-policy.cjs`, `node tests/integrity.mjs`, `node tests/energy-rate.mjs`: passaram.
 - `node tests/tenant-financial-projection.cjs`: passou reajuste, pagamento integral com encargos, pagamento parcial, saldo e ocultação de sobreposição ambígua.
+- A suíte financeira também cobre vencimento acordado de saldo parcial: removida uma chamada recursiva entre vencimento, informação de baixa parcial e encargos; os encargos passam a contar da data acordada nessa competência.
+- O administrativo e a PWA agora carregam `inquilino/late-charge-calculations.js`, o mesmo cálculo puro para multa e juros. A PWA recalcula parcelas abertas ao renderizar, ao retornar para a aba e após a virada do dia; não grava o resultado dinâmico no Firestore.
+- A projeção mínima inclui somente percentuais de multa/juros e os marcadores de dispensa necessários; as regras validam os percentuais de 0 a 100. Valores/taxas novos do proprietário dependem da sincronização da projeção.
+- `node tests/tenant-live-charges.cjs`: passou vencido sem baixa, saldo parcial, multa/juros dispensados, atualização de um dia para o outro, preservação de pagamento quitado e competência ambígua.
+- `npm run test:unit`: passou toda a suíte unitária consolidada. `npm run test:emulator`: passou seed, serviços do portal e regras de isolamento no Auth/Firestore Emulator.
+- O serviço agora resolve o `ownerId` pelo documento autorizado do workspace, para que administrador delegado não grave o próprio UID como proprietário do contrato; caso incluído no teste de serviço.
+- O workflow de CI agora executa `npm ci` e a suíte completa `npm test`, incluindo o Emulator Suite com Java 21.
 - `npm run portal:seed-emulator` e `npm run portal:test-service`: passaram o ciclo de convite e a consulta de último acesso/uso no Emulator.
 - `node tests/firestore-isolation.cjs`: passou regras de evento de uso, leitura administrativa, imutabilidade, UID incorreto e bloqueio após revogação.
 - `git diff --check`: passou.
@@ -45,10 +52,10 @@ A revisão da projeção financeira adicionou testes determinísticos de reajust
 
 ## Limitações restantes
 
-- Esta alteração do worktree ainda não foi publicada. As regras e o registro de uso foram validados somente no Emulator; não houve deploy de Firebase, publicação de regras nem alteração de dados reais. Como o app reconhece o domínio de produção, não se deve considerar o novo painel de uso funcional no site publicado até a publicação autorizada das regras correspondentes.
+- O frontend e as regras do Firestore foram publicados em 21/12/2026. O ciclo real de autenticação/convite e o uso em Android/iPhone não foram validados ponta a ponta com contas reais. A suíte do Emulator passou; não foram criados ou alterados documentos reais durante os testes. Como o portal usa o Firebase de produção no GitHub Pages, só fazer uma validação controlada com conta e contrato autorizados, sem dados fictícios no banco real.
 - PIX é somente uma chave opcional cadastrada no cadastro da unidade: a PWA exibe a chave e copia para o inquilino colar no app do banco. Não há cobrança, início de pagamento, confirmação ou integração bancária.
 - O PDF de comprovante é gerado pelo diálogo de impressão do navegador, sem assinatura digital. O resumo do contrato não substitui o contrato integral assinado; a área de anexos segue desabilitada e não há documento privado disponível para publicação ao inquilino.
-- A sincronização automática atual roda somente quando o administrativo local está conectado ao Emulator. Em produção, não é seguro deixar o cliente administrativo publicar projeções financeiras diretamente; falta backend/Cloud Functions com fonte autoritativa, revisão de custo e implantação aprovada. Não publicar financeiramente até validar reconciliação de todos os casos.
+- A sincronização é iniciada pelo cliente administrativo autenticado e protegida pelas regras Firestore; não há backend/Cloud Functions. A tela do inquilino recalcula localmente a multa/juros com taxas e pagamentos da última projeção, mas uma nova taxa, baixa ou dispensa só chega após sincronização do administrativo. O comportamento financeiro ainda não foi validado ponta a ponta com conta real; as regras novas não foram publicadas.
 - A opção de compartilhar por WhatsApp continua desabilitada para links `localhost`; o convite local pode ser copiado para teste no mesmo ambiente.
 - Login Google e instalação PWA em aparelho físico ainda exigem QA manual. Navegadores móveis precisam HTTPS para instalar fora de localhost.
 - A frequência é aproximada por sessões autenticadas de aba, não por minutos de uso; o histórico consultado é limitado aos 100 eventos mais recentes. A trilha é protegida por regras, mas não é uma auditoria legal/antifraude.
@@ -64,4 +71,4 @@ O servidor e emuladores estavam ativos ao encerrar esta sessão. Para testar: no
 
 ## Restrições mantidas
 
-Foi publicado o frontend estático na branch `main` do GitHub Pages após autorização do usuário. Nenhum deploy de Firebase, merge com terceiros, publicação de regras ou leitura/escrita em Firebase de produção. Foram preservados os arquivos locais não relacionados já existentes no worktree.
+Frontend publicado na branch `main` do GitHub Pages e regras Firestore publicadas no projeto `controle-alugueis-38871`, após autorização do usuário. Nenhum documento real foi criado ou alterado e não houve merge com terceiros. Foram preservados os arquivos locais não relacionados já existentes no worktree.

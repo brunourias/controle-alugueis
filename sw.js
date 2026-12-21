@@ -1,12 +1,13 @@
-const CACHE_NAME = "controle-alugueis-v365";
+const CACHE_NAME = "controle-alugueis-v367";
 
 const APP_SHELL = [
   "./index.html",
-  "./styles.css?v=365",
-  "./app.js?v=365",
-  "./energy-calculations.js?v=365",
-  "./inquilino/tenant-invitations.js?v=20261221",
-  "./manifest.json?v=365"
+  "./styles.css?v=367",
+  "./app.js?v=367",
+  "./energy-calculations.js?v=367",
+  "./inquilino/tenant-invitations.js?v=20261221-4",
+  "./inquilino/late-charge-calculations.js?v=1",
+  "./manifest.json?v=367"
 ];
 
 const ICONS = [

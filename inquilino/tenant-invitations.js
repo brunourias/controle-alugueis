@@ -61,6 +61,13 @@
     return credential.user;
   }
 
+  async function getWorkspaceOwnerId(db, workspaceId) {
+    const snapshot = await db.collection('workspaces').doc(String(workspaceId || '')).get();
+    const ownerId = snapshot.exists && snapshot.data() && snapshot.data().ownerId;
+    if (typeof ownerId !== 'string' || !ownerId) throw new Error('Não foi possível confirmar o proprietário deste empreendimento.');
+    return ownerId;
+  }
+
   async function enableTenantPortal(db, data, auth) {
     const user = assertAuthenticated(auth);
     const workspaceId = data && data.workspaceId || DEMO_WORKSPACE_ID;
@@ -70,6 +77,7 @@
     if (!unitId || !contractId || !email || !String(data.name || '').trim() || !String(data.tenantName || '').trim()) {
       throw new Error('Salve a unidade com contrato ativo, identificador e e-mail do inquilino antes de habilitar.');
     }
+    const workspaceOwnerId = await getWorkspaceOwnerId(db, workspaceId);
     const member = await db.collection('workspaces').doc(workspaceId).collection('members').doc(user.uid).get();
     if (!member.exists || !['owner', 'admin', 'operator'].includes(member.data().role)) throw new Error('Esta conta não é gestora do workspace de demonstração.');
     const unitRef = db.collection('workspaces').doc(workspaceId).collection('units').doc(unitId);
@@ -105,9 +113,12 @@
       totalDue: projectionAmount(item.totalDue), paidAt: String(item.paidAt || '').slice(0, 40),
       payments: Array.isArray(item.payments) ? item.payments.slice(0, 12).map(payment => ({
         paidAt: String(payment.paidAt || '').slice(0, 40), principal: finiteAmount(payment.principal),
-        fine: finiteAmount(payment.fine), interest: finiteAmount(payment.interest), total: finiteAmount(payment.total)
+        fine: finiteAmount(payment.fine), interest: finiteAmount(payment.interest), total: finiteAmount(payment.total),
+        fineWaived: payment.fineWaived === true, interestWaived: payment.interestWaived === true
       })) : []
     })) : [];
+    const policyInput = inputView.chargesPolicy && typeof inputView.chargesPolicy === 'object' ? inputView.chargesPolicy : null;
+    const policyRate = value => Number.isFinite(Number(value)) ? Math.min(100, Math.max(0, Number(value))) : 0;
     const rawPix = inputView.pix && typeof inputView.pix === 'object' ? inputView.pix : null;
     const pixKey = rawPix && typeof rawPix.key === 'string' ? rawPix.key.trim().slice(0, 180) : '';
     const utilities = Array.isArray(inputView.utilities) ? inputView.utilities.slice(0, 60).map(item => ({
@@ -121,12 +132,16 @@
       message: String(item.message || '').trim().slice(0, 800), createdAt: String(item.createdAt || '').slice(0, 40)
     })).filter(item => item.title && item.message) : [];
     batch.set(viewRef, {
-      ownerId: user.uid, workspaceId, unitId, contractId,
+      ownerId: workspaceOwnerId, workspaceId, unitId, contractId,
       tenantUid: sameAuthorization ? existingView.data().tenantUid || null : null, enabled: true,
       propertyName: String(inputView.propertyName || '').slice(0, 120),
       unitName: String(data.name).trim().slice(0, 80), tenantName: String(data.tenantName).trim().slice(0, 120),
       tenantEmail: email, rent: finiteAmount(inputView.rent), dueDay: Number(inputView.dueDay) || null,
       startDate: String(inputView.startDate || '').slice(0, 10), endDate: String(inputView.endDate || '').slice(0, 10),
+      chargesPolicy: policyInput ? {
+        finePercent: policyRate(policyInput.finePercent),
+        dailyInterestPercent: policyRate(policyInput.dailyInterestPercent)
+      } : null,
       installments, utilities, notices,
       pix: pixKey ? { key: pixKey, label: String(rawPix.label || 'Chave PIX').slice(0, 80) } : null,
       updatedAt: root.firebase.firestore.FieldValue.serverTimestamp()
@@ -173,9 +188,10 @@
   async function createTenantInvitation(db, data, auth) {
     const user = assertAuthenticated(auth);
     const email = cleanEmail(data && data.email);
-    if (!data || !data.ownerId || !data.workspaceId || !data.unitId || !data.contractId || !email) {
+    if (!data || !data.workspaceId || !data.unitId || !data.contractId || !email) {
       throw new Error('Unidade, contrato vigente e e-mail são obrigatórios.');
     }
+    const workspaceOwnerId = await getWorkspaceOwnerId(db, data.workspaceId);
     const id = secureToken();
     const expiry = root.firebase.firestore.Timestamp.fromMillis(Date.now() + 72 * 60 * 60 * 1000);
     const oldInvitations = await db.collection('tenantInvitations')
@@ -196,7 +212,7 @@
     });
     if (revokeAccepted) batch.set(db.collection('tenantViews').doc(String(data.contractId)), { tenantUid: null }, { merge: true });
     batch.set(db.collection('tenantInvitations').doc(id), {
-      ownerId: data.ownerId, workspaceId: data.workspaceId, unitId: data.unitId,
+      ownerId: workspaceOwnerId, workspaceId: data.workspaceId, unitId: data.unitId,
       contractId: data.contractId, email, createdBy: user.uid,
       createdAt: root.firebase.firestore.FieldValue.serverTimestamp(), expiresAt: expiry,
       status: 'pending', tenantUid: null

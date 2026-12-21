@@ -1,5 +1,8 @@
 {
   "scripts": {
+    "test:unit": "node tests/integrity.mjs && node tests/energy-rate.mjs && node tests/contract-identity.cjs && node tests/tenant-access-policy.cjs && node tests/tenant-payment-alerts.cjs && node tests/tenant-live-charges.cjs && node tests/tenant-financial-projection.cjs && node tests/tenant-app-selection.cjs",
+    "test:emulator": "npm run portal:seed-emulator && npm run portal:test-service && node tests/firestore-isolation.cjs",
+    "test": "npm run test:unit && firebase emulators:exec --only auth,firestore --project demo-meu-aluguel --config firebase.demo.json \"npm run test:emulator\"",
     "portal:seed-emulator": "node tests/seed-tenant-portal-emulator.cjs",
     "portal:test-service": "node tests/tenant-invitations-service.cjs",
     "portal:test-app-selection": "node tests/tenant-app-selection.cjs",
