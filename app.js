@@ -1417,7 +1417,7 @@ var historyRent = document.getElementById("historyRent");
         function versionDate(value) { return value ? new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "horário indisponível"; }
         var remoteNewer = !localUpdated || (remoteUpdated && remoteUpdated >= localUpdated);
         var recommendation = remoteNewer ? "Recomendado: usar a versão da nuvem." : "Este aparelho possui alterações mais recentes.";
-        var message = "Versões diferentes. Nuvem: " + versionDate(remoteUpdated) + " · aparelho: " + versionDate(localUpdated) + ". " + recommendation;
+        var message = "Versões diferentes. Nuvem: " + versionDate(remoteUpdated) + " · aparelho: " + versionDate(localUpdated) + ". " + recommendation + " Continuar com a nuvem substitui as alterações locais pendentes; use Mesclar para preservar registros dos dois lados.";
         cloudReconcileText.textContent = message;
         cloudReconcile.hidden = false;
         cloudBannerText.textContent = message;
@@ -12573,7 +12573,12 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
                     finishCloudReconciliation(); updateConnectionStatus();
                 });
             }
-            cloudPendingRemote = remote; setCloudReconcilePrompt(remote); setSyncStatus("Aguardando escolha");
+            cloudPendingRemote = remote;
+            // O conflito pede uma decisão de sincronização, mas não deve deixar
+            // o conteúdo principal vazio enquanto a pessoa compara as versões.
+            render();
+            setCloudReconcilePrompt(remote);
+            setSyncStatus("Aguardando escolha");
         }).catch(function (error) {
             setCloudError(cloudErrorMessage(error)); setSyncStatus("Não sincronizado — salvo localmente");
         });
