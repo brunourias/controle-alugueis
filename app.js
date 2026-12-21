@@ -10225,7 +10225,17 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
                     registration.update();
                     setInterval(function () {
                         registration.update();
-                    }, 60 * 60 * 1000);
+                    }, 5 * 60 * 1000);
+                    document.addEventListener("visibilitychange", function () {
+                        if (document.visibilityState === "visible") {
+                            offerPwaUpdate(registration);
+                            registration.update();
+                        }
+                    });
+                    window.addEventListener("focus", function () {
+                        offerPwaUpdate(registration);
+                        registration.update();
+                    });
                 })
                 .catch(function () {});
         });
