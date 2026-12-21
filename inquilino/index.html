@@ -16,11 +16,23 @@
     <a class="brand-mark" href="./" aria-label="Meu Aluguel">⌂</a>
     <div class="brand-copy"><strong>Meu Aluguel</strong><small>Portal do inquilino</small></div>
     <span id="environmentTag" class="environment-tag">PORTAL DO INQUILINO</span>
-    <button id="installButton" class="install-button" type="button" hidden>Instalar</button>
+    <button id="installButton" class="install-button" type="button">Instalar app</button>
   </header>
   <div id="environmentNotice" class="environment-notice">Validando acesso ao contrato…</div>
   <main id="app" aria-live="polite"><section class="loading-card">Carregando o portal…</section></main>
   <nav id="nav" aria-label="Navegação principal" hidden></nav>
+  <section id="installHelp" class="install-help" role="dialog" aria-modal="true" aria-labelledby="installHelpTitle" hidden>
+    <button class="install-help-backdrop" type="button" data-install-close aria-label="Fechar instruções de instalação"></button>
+    <div class="install-help-card">
+      <button class="install-help-close" type="button" data-install-close aria-label="Fechar">Fechar</button>
+      <div class="eyebrow">ACESSO MAIS FÁCIL</div>
+      <h2 id="installHelpTitle">Instale o portal no celular</h2>
+      <p class="muted">O ícone ficará na tela inicial, como um app. Você continuará usando a mesma conta e os mesmos dados.</p>
+      <article class="install-platform"><strong>Android</strong><p>No Chrome, toque em <strong>Instalar app</strong>. Se esta opção não aparecer, abra o menu <strong>⋮</strong> e escolha <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</p></article>
+      <article class="install-platform"><strong>iPhone</strong><p>Abra este endereço no <strong>Safari</strong>, toque em <strong>Compartilhar</strong> <span aria-label="ícone de compartilhar">□↑</span> e escolha <strong>Adicionar à Tela de Início</strong>. Depois toque em <strong>Adicionar</strong>.</p></article>
+      <p class="small muted">Se o link abriu dentro do WhatsApp, use o menu para abrir no Chrome ou Safari primeiro.</p>
+    </div>
+  </section>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>

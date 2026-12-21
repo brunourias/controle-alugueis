@@ -5,6 +5,7 @@
   const navEl = document.querySelector("#nav");
   const toastEl = document.querySelector("#toast");
   const installButton = document.querySelector("#installButton");
+  const installHelp = document.querySelector("#installHelp");
   const tabs = [
     ["inicio", "⌂", "Início"], ["parcelas", "▤", "Parcelas"], ["rateios", "⚡", "Água/luz"],
     ["avisos", "✉", "Avisos"], ["recibos", "▧", "Recibos"], ["contrato", "▣", "Contrato"], ["pix", "◇", "PIX"]
@@ -421,11 +422,46 @@
     state.selectedContractId = event.target.value;
     renderPortal(state.tab);
   });
-  window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); installPrompt = event; installButton.hidden = false; });
-  installButton.addEventListener("click", async () => {
-    if (installPrompt) { await installPrompt.prompt(); installPrompt = null; installButton.hidden = true; }
-    else toast("No iPhone: Safari → Compartilhar → Adicionar à Tela de Início.");
+  function showInstallHelp() {
+    installHelp.hidden = false;
+    installHelp.querySelector(".install-help-close").focus();
+  }
+
+  function closeInstallHelp() {
+    installHelp.hidden = true;
+    installButton.focus();
+  }
+
+  const isInstalled = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  if (isInstalled()) {
+    installButton.textContent = "App instalado";
+    installButton.disabled = true;
+    installButton.title = "O Portal do Inquilino já está instalado neste aparelho.";
+  }
+
+  window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); installPrompt = event; });
+  window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    installButton.textContent = "App instalado";
+    installButton.disabled = true;
+    installButton.title = "O Portal do Inquilino já está instalado neste aparelho.";
+    installHelp.hidden = true;
+    toast("Pronto! O Portal do Inquilino foi instalado.");
   });
+  installButton.addEventListener("click", async () => {
+    if (installPrompt) {
+      const prompt = installPrompt;
+      installPrompt = null;
+      try {
+        await prompt.prompt();
+        const choice = await prompt.userChoice;
+        if (choice && choice.outcome === "accepted") toast("Siga a confirmação do navegador para concluir a instalação.");
+        else showInstallHelp();
+      } catch (_) { showInstallHelp(); }
+    } else showInstallHelp();
+  });
+  installHelp.addEventListener("click", event => { if (event.target.closest("[data-install-close]")) closeInstallHelp(); });
+  window.addEventListener("keydown", event => { if (event.key === "Escape" && !installHelp.hidden) closeInstallHelp(); });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
   initialize();
 })();

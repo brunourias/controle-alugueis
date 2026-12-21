@@ -8,6 +8,7 @@ const energyCalculations = readFileSync("energy-calculations.js", "utf8");
 const styles = readFileSync("styles.css", "utf8");
 const firestoreRules = readFileSync("firestore.rules", "utf8");
 const tenantPortalStyles = readFileSync("inquilino/portal.css", "utf8");
+const tenantPortalIndex = readFileSync("inquilino/index.html", "utf8");
 const tenantPortal = readFileSync("inquilino/portal.js", "utf8");
 const tenantServiceWorker = readFileSync("inquilino/sw.js", "utf8");
 
@@ -28,7 +29,12 @@ assert.match(app, /controls\.copy\.textContent = isLocalPortalPreview\(\) \? "Co
 assert.match(app, /Copiar link para o celular/, "Após ativação, o proprietário deve conseguir compartilhar o endereço permanente com outro aparelho");
 assert.match(tenantPortal, /getTenantAccessStatus\(state\.db, state\.user\.uid, null, state\.auth\)[\s\S]{0,260}state\.invitationId = null/, "Um link de uso único já consumido deve abrir os contratos que pertencem à conta autenticada");
 assert.match(tenantPortal, /já ativou o acesso em outro aparelho/, "Falhas de convite devem explicar como entrar em outro dispositivo após a ativação");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v9/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortalIndex, /id="installButton"[^>]*>Instalar app<\/button>/, "O portal deve oferecer instalação visível sem depender do navegador");
+assert.match(tenantPortalIndex, /Adicionar à Tela de Início/, "O portal deve explicar a instalação no iPhone");
+assert.match(tenantPortalIndex, /menu <strong>⋮<\/strong> e escolha <strong>Instalar app/, "O portal deve explicar a instalação no Android");
+assert.match(tenantPortal, /beforeinstallprompt[\s\S]{0,100}installPrompt = event/, "Android deve abrir o instalador nativo quando disponível");
+assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador nativo devem exibir instruções manuais");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v10/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
 assert.doesNotMatch(tenantPortal, /state\.invitation\.unitId\}\}<\/strong>/, "A tela de ativação não deve expor identificador técnico da unidade");
 assert.doesNotMatch(index, /Juros \(% ao dia\)/, "A interface não deve apresentar a taxa mensal como juros ao dia");
 assert.match(index, /Juros de mora \(% ao mês\)/, "A unidade da taxa de juros deve estar explícita");
