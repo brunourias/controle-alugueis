@@ -7,6 +7,8 @@ const serviceWorker = readFileSync("sw.js", "utf8");
 const energyCalculations = readFileSync("energy-calculations.js", "utf8");
 const styles = readFileSync("styles.css", "utf8");
 const firestoreRules = readFileSync("firestore.rules", "utf8");
+const tenantPortalStyles = readFileSync("inquilino/portal.css", "utf8");
+const tenantPortal = readFileSync("inquilino/portal.js", "utf8");
 
 assert.doesNotThrow(() => new Function(app), "app.js precisa manter sintaxe válida");
 assert.match(
@@ -18,6 +20,9 @@ assert.match(app, /for \(var index = stack\.length - 1; index >= 0;/, "O último
 assert.match(app, /modal\.style\.zIndex = String\(1000 \+ stack\.length \* 10\)/, "Modais encadeados devem ocupar camadas crescentes");
 assert.match(app, /hasModalOpen\.removeAttribute\("aria-hidden"\)/, "Ao fechar um modal, o anterior deve voltar a ficar acessível");
 assert.doesNotThrow(() => new Function(energyCalculations), "energy-calculations.js precisa manter sintaxe válida");
+assert.match(tenantPortalStyles, /:root\{[^}]*--ink:/, "Portal do inquilino deve incluir os estilos-base e tokens visuais");
+assert.match(tenantPortalStyles, /\.auth-card[,{]/, "Login e ativação do portal devem ter layout aplicado");
+assert.doesNotMatch(tenantPortal, /state\.invitation\.unitId\}\}<\/strong>/, "A tela de ativação não deve expor identificador técnico da unidade");
 assert.doesNotMatch(index, /Juros \(% ao dia\)/, "A interface não deve apresentar a taxa mensal como juros ao dia");
 assert.match(index, /Juros de mora \(% ao mês\)/, "A unidade da taxa de juros deve estar explícita");
 assert.match(app, /previousReading:/, "Sincronização deve preservar a leitura anterior");
