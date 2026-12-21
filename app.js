@@ -461,6 +461,7 @@ var historyRent = document.getElementById("historyRent");
     var accountGateMessage = document.getElementById("accountGateMessage");
     var accountGateAuth = document.getElementById("accountGateAuth");
     var accountGatePending = document.getElementById("accountGatePending");
+    var accountGateProgress = document.getElementById("accountGateProgress");
     var accountGateEmail = document.getElementById("accountGateEmail");
     var accountGatePassword = document.getElementById("accountGatePassword");
     var accountGateError = document.getElementById("accountGateError");
@@ -1308,6 +1309,7 @@ var historyRent = document.getElementById("historyRent");
         options = options || {};
         accountGate.hidden = !visible;
         accountGate.classList.toggle("is-visible", !!visible && !options.verifying);
+        accountGate.classList.toggle("is-verifying", !!visible && !!options.verifying);
         document.body.classList.toggle("app-access-gated", !!visible);
         if (!visible) return;
 
@@ -1316,7 +1318,8 @@ var historyRent = document.getElementById("historyRent");
         accountGateTitle.textContent = options.title || "Acesse sua conta";
         accountGateMessage.textContent = options.message || "Entre ou crie sua conta para solicitar acesso à plataforma.";
         accountGateAuth.hidden = !!options.pending || !!options.verifying;
-        accountGatePending.hidden = !options.pending;
+        accountGatePending.hidden = !!options.verifying || !options.pending;
+        if (accountGateProgress) accountGateProgress.hidden = !options.verifying;
     }
 
     function notifyUser(message, tone) {
@@ -10113,6 +10116,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         showPwaStatus("Uma atualização está disponível.", "Atualizar agora", function () {
             rememberPwaUpdateSession();
             pwaUpdateAccepted = true;
+            showPwaStatus("Atualizando o app. Aguarde…", "", null, "is-update");
             registration.waiting.postMessage({ type: "SKIP_WAITING" });
         }, "is-update");
     }
@@ -10248,7 +10252,9 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
 
     if ("serviceWorker" in navigator) {
         navigator.serviceWorker.addEventListener("controllerchange", function () {
-            if (pwaUpdateAccepted) window.location.reload();
+            if (!pwaUpdateAccepted) return;
+            pwaUpdateAccepted = false;
+            window.location.reload();
         });
 
         window.addEventListener("load", function () {

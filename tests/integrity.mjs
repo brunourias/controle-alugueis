@@ -42,7 +42,11 @@ assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/
 assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
 assert.match(tenantServiceWorker, /meu-aluguel-tenant-v14/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
 assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=14/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
-assert.match(index, /manifest\.json\?v=363/, "O app administrativo deve renovar a identidade PWA em cache");
+assert.match(index, /manifest\.json\?v=364/, "O app administrativo deve renovar a identidade PWA em cache");
+assert.match(index, /id="accountGateProgress"[^>]*role="status"/, "A atualização deve exibir progresso enquanto a sessão do app é verificada");
+assert.match(app, /accountGate\.classList\.toggle\("is-verifying"/, "A inicialização autenticada não pode deixar a janela toda branca durante a verificação");
+assert.match(styles, /\.account-gate\.is-verifying\s*\{\s*opacity:\s*1/s, "A camada de progresso de acesso deve permanecer visível após atualizar o PWA");
+assert.match(app, /pwaUpdateAccepted = false;\s*window\.location\.reload\(\)/, "A troca do service worker deve provocar apenas uma recarga do app");
 assert.equal(tenantManifest.id, "/controle-alugueis/inquilino/", "Portal do inquilino deve ter identidade PWA exclusiva no Android");
 assert.equal(adminManifest.id, "/controle-alugueis/", "App administrativo deve ter identidade PWA própria, separada do Duster");
 assert.notEqual(tenantManifest.id, adminManifest.id, "App administrativo e portal do inquilino devem instalar como apps independentes");

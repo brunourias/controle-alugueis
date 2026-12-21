@@ -12,10 +12,10 @@
             window.scrollTo(0, 0);
         </script>
 
-        <link rel="manifest" href="manifest.json?v=363" />
+        <link rel="manifest" href="manifest.json?v=364" />
         <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
         <link rel="apple-touch-icon" href="icons/icon-192.png" />
-        <link rel="stylesheet" href="styles.css?v=363" />
+        <link rel="stylesheet" href="styles.css?v=364" />
     
 <style>
     /* Histórico de contratos */
@@ -44,6 +44,7 @@
         <!-- Acesso à plataforma: nenhuma função é liberada sem conta aprovada. -->
         <div id="accountGate" class="account-gate" role="dialog" aria-modal="true" aria-labelledby="accountGateTitle">
             <section class="account-gate-card">
+                <div id="accountGateProgress" class="account-gate-progress" role="status" aria-live="polite" hidden><span class="account-gate-spinner" aria-hidden="true"></span><span>Preparando o app e confirmando o acesso…</span></div>
                 <p class="account-gate-eyebrow">Controle de Aluguéis</p>
                 <h1 id="accountGateTitle">Acesse sua conta</h1>
                 <p id="accountGateMessage">Entre ou crie sua conta para solicitar acesso à plataforma.</p>
@@ -1181,8 +1182,8 @@
         <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
         <button id="mobileAddUnit" class="mobile-fab" type="button" aria-label="Nova unidade" title="Nova unidade">+</button>
 
-    <script src="energy-calculations.js?v=363"></script>
+    <script src="energy-calculations.js?v=364"></script>
     <script src="inquilino/tenant-invitations.js?v=20261221"></script>
-    <script src="app.js?v=363"></script>
+    <script src="app.js?v=364"></script>
     </body>
 </html>
