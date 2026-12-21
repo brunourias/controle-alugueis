@@ -11,6 +11,8 @@ const tenantPortalStyles = readFileSync("inquilino/portal.css", "utf8");
 const tenantPortalIndex = readFileSync("inquilino/index.html", "utf8");
 const tenantPortal = readFileSync("inquilino/portal.js", "utf8");
 const tenantServiceWorker = readFileSync("inquilino/sw.js", "utf8");
+const tenantManifest = JSON.parse(readFileSync("inquilino/manifest.webmanifest", "utf8"));
+const adminManifest = JSON.parse(readFileSync("manifest.json", "utf8"));
 
 assert.doesNotThrow(() => new Function(app), "app.js precisa manter sintaxe válida");
 assert.match(
@@ -34,7 +36,11 @@ assert.match(tenantPortalIndex, /Adicionar à Tela de Início/, "O portal deve e
 assert.match(tenantPortalIndex, /menu <strong>⋮<\/strong> e escolha <strong>Instalar app/, "O portal deve explicar a instalação no Android");
 assert.match(tenantPortal, /beforeinstallprompt[\s\S]{0,100}installPrompt = event/, "Android deve abrir o instalador nativo quando disponível");
 assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador nativo devem exibir instruções manuais");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v10/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v11/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.equal(tenantManifest.id, "/controle-alugueis/inquilino/", "Portal do inquilino deve ter identidade PWA exclusiva no Android");
+assert.notEqual(tenantManifest.id, adminManifest.id, "App administrativo e portal do inquilino devem instalar como apps independentes");
+assert.notEqual(new URL(tenantManifest.id, "https://brunourias.github.io").href, new URL(adminManifest.id, "https://brunourias.github.io").href, "IDs resolvidos pelo Chrome não podem apontar para a mesma PWA");
+assert.equal(tenantManifest.short_name, "Portal Inquilino", "Nome curto do portal deve diferenciá-lo no celular");
 assert.doesNotMatch(tenantPortal, /state\.invitation\.unitId\}\}<\/strong>/, "A tela de ativação não deve expor identificador técnico da unidade");
 assert.doesNotMatch(index, /Juros \(% ao dia\)/, "A interface não deve apresentar a taxa mensal como juros ao dia");
 assert.match(index, /Juros de mora \(% ao mês\)/, "A unidade da taxa de juros deve estar explícita");
