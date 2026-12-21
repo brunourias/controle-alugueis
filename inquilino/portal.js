@@ -37,6 +37,12 @@
   };
   const currentView = () => state.views.get(state.selectedContractId) || null;
   const sortedInstallments = view => (view && Array.isArray(view.installments) ? [...view.installments] : []).sort((a, b) => String(b.period).localeCompare(String(a.period)));
+  const paymentAlerts = view => (window.TenantPaymentAlerts && typeof window.TenantPaymentAlerts.list === "function" ? window.TenantPaymentAlerts.list(view) : []).map(row => ({
+      ...row,
+      title: row.days < 0 ? "Parcela vencida" : row.days === 0 ? "Parcela vence hoje" : `Parcela vence em ${row.days} ${row.days === 1 ? "dia" : "dias"}`,
+      detail: `${monthName(row.item.period)} · ${row.days < 0 ? `vencida há ${Math.abs(row.days)} ${Math.abs(row.days) === 1 ? "dia" : "dias"}` : row.days === 0 ? "pague até hoje" : `vencimento em ${row.days} ${row.days === 1 ? "dia" : "dias"}`}`,
+      amount: row.item.totalDue != null && Number.isFinite(Number(row.item.totalDue)) && Number(row.item.totalDue) > 0 ? Number(row.item.totalDue) : row.balance
+    }));
   const statusTone = value => /atras|vencid/i.test(value || "") ? "late" : /parcial/i.test(value || "") ? "info" : /pago/i.test(value || "") ? "paid" : "pending";
   const utilityStatus = item => {
     if (item.needsReview) return "Conferir";
@@ -307,8 +313,9 @@
     if (!currentView()) { renderNoAccess(); return; }
     state.tab = tab;
     navEl.hidden = false;
-    navEl.innerHTML = tabs.map(([id, icon, label]) => `<button type="button" data-tab="${id}" ${id === tab ? 'aria-current="page"' : ""}><span aria-hidden="true">${icon}</span>${label}</button>`).join("");
     const view = currentView();
+    const noticeCount = paymentAlerts(view).length + (Array.isArray(view.notices) ? view.notices.filter(item => item && item.active !== false).length : 0);
+    navEl.innerHTML = tabs.map(([id, icon, label]) => `<button type="button" data-tab="${id}" ${id === tab ? 'aria-current="page"' : ""}><span aria-hidden="true">${icon}</span>${label}${id === "avisos" && noticeCount ? `<b class="nav-alert-count" aria-label="${noticeCount} avisos disponíveis">${noticeCount > 99 ? "99+" : noticeCount}</b>` : ""}</button>`).join("");
     const panels = { inicio: renderHome(view), parcelas: renderInstallments(view), rateios: renderUtilities(view), avisos: renderNotices(view), recibos: renderReceipts(view), contrato: renderContract(view), pix: renderPix(view) };
     appEl.innerHTML = `${contractPicker()}${panels[tab] || panels.inicio}<div class="account-footer"><span>${escapeHtml(state.user.email)}</span><button class="text-button" type="button" data-action="logout">Sair</button></div>`;
   }
@@ -316,9 +323,11 @@
   function renderHome(view) {
     const installments = sortedInstallments(view);
     const current = installments.find(item => item.period === new Date().toISOString().slice(0, 7)) || installments.find(item => Number(item.balance) > 0) || installments[0];
-    const overdue = installments.filter(item => Number(item.balance) > 0 && /atras|vencid/i.test(item.status || "")).length;
+    const alerts = paymentAlerts(view);
+    const overdue = alerts.filter(item => item.kind === "late").length;
     const property = [view.propertyName, view.unitName].filter(Boolean).join(" · ");
-    return `<div class="eyebrow">SEU CONTRATO</div><h1>Olá, ${escapeHtml((view.tenantName || state.user.displayName || "").split(" ")[0] || "bem-vindo")}</h1><p class="muted">${escapeHtml(property || "Contrato autorizado")}</p><section class="hero-card"><div class="hero-top"><span>ALUGUEL MENSAL</span><span class="hero-icon">⌂</span></div><strong>${money(view.rent)}</strong><p>Vencimento no dia ${escapeHtml(view.dueDay || "—")}</p></section><div class="metric-grid"><article class="metric"><span>Parcelas em aberto</span><strong>${installments.filter(item => Number(item.balance) > 0).length}</strong></article><article class="metric ${overdue ? "metric-alert" : ""}"><span>Em atraso</span><strong>${overdue}</strong></article></div>${current ? `<h2>${Number(current.balance) > 0 ? "Próxima parcela" : "Última parcela"}</h2>${installmentCard(current, true)}` : `<section class="empty-card">Ainda não há parcelas publicadas neste contrato.</section>`}<div class="privacy-note">Os dados desta tela são uma projeção limitada ao seu contrato. O cadastro administrativo completo não é compartilhado.</div>`;
+    const alertPreview = alerts.length ? `<section class="payment-alert-preview ${alerts[0].kind === "late" ? "is-late" : ""}"><div><strong>${alerts.length === 1 ? "Você tem 1 aviso de pagamento" : `Você tem ${alerts.length} avisos de pagamento`}</strong><span>${escapeHtml(alerts[0].title)} · ${escapeHtml(alerts[0].detail)}</span></div><button type="button" class="secondary" data-open-tab="avisos">Ver avisos</button></section>` : "";
+    return `<div class="eyebrow">SEU CONTRATO</div><h1>Olá, ${escapeHtml((view.tenantName || state.user.displayName || "").split(" ")[0] || "bem-vindo")}</h1><p class="muted">${escapeHtml(property || "Contrato autorizado")}</p><section class="hero-card"><div class="hero-top"><span>ALUGUEL MENSAL</span><span class="hero-icon">⌂</span></div><strong>${money(view.rent)}</strong><p>Vencimento no dia ${escapeHtml(view.dueDay || "—")}</p></section><div class="metric-grid"><article class="metric"><span>Parcelas em aberto</span><strong>${installments.filter(item => Number(item.balance) > 0).length}</strong></article><article class="metric ${overdue ? "metric-alert" : ""}"><span>Em atraso</span><strong>${overdue}</strong></article></div>${alertPreview}${current ? `<h2>${Number(current.balance) > 0 ? "Próxima parcela" : "Última parcela"}</h2>${installmentCard(current, true)}` : `<section class="empty-card">Ainda não há parcelas publicadas neste contrato.</section>`}<div class="privacy-note">Os dados desta tela são uma projeção limitada ao seu contrato. O cadastro administrativo completo não é compartilhado.</div>`;
   }
 
   function installmentCard(item, compact) {
@@ -343,7 +352,11 @@
 
   function renderNotices(view) {
     const notices = Array.isArray(view.notices) ? [...view.notices].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) : [];
-    return `<div class="eyebrow">COMUNICAÇÃO DA LOCAÇÃO</div><h1>Avisos</h1><p class="muted">Mensagens publicadas pelo proprietário para este contrato.</p>${notices.length ? notices.map(item => `<article class="notice-card"><div class="notice-card-icon">i</div><div class="notice-card-body"><div class="notice-card-meta"><span>Comunicado</span><time>${date(item.createdAt)}</time></div><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.message)}</p></div></article>`).join("") : `<section class="empty-card"><strong>Nenhum aviso no momento</strong><p>Quando o proprietário publicar uma mensagem para sua unidade, ela aparecerá aqui.</p></section>`}`;
+    const alerts = paymentAlerts(view);
+    const paymentCards = alerts.map(alert => `<article class="notice-card payment-alert-card is-${alert.kind}"><div class="notice-card-icon">${alert.kind === "late" ? "!" : "⌛"}</div><div class="notice-card-body"><div class="notice-card-meta"><span>${alert.kind === "late" ? "Atenção: vencida" : "Lembrete de vencimento"}</span><time>${date(alert.item.dueDate)}</time></div><h2>${escapeHtml(alert.title)}</h2><p>${escapeHtml(alert.detail)}</p><strong class="payment-alert-amount">Saldo publicado: ${money(alert.amount)}</strong></div></article>`).join("");
+    const ownerCards = notices.map(item => `<article class="notice-card"><div class="notice-card-icon">i</div><div class="notice-card-body"><div class="notice-card-meta"><span>Mensagem do proprietário</span><time>${date(item.createdAt)}</time></div><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.message)}</p></div></article>`).join("");
+    const hasAlerts = alerts.length || notices.length;
+    return `<div class="eyebrow">COMUNICAÇÃO DA LOCAÇÃO</div><h1>Avisos</h1><p class="muted">Vencimentos, parcelas em atraso e mensagens do proprietário para este contrato.</p>${hasAlerts ? `${paymentCards}${ownerCards}<p class="small muted">Os avisos de vencimento são exibidos dentro do portal. Eles não enviam notificação para fora do aplicativo.</p>` : `<section class="empty-card"><strong>Tudo em dia</strong><p>Não há vencimentos próximos, parcelas vencidas ou mensagens do proprietário no momento.</p></section>`}`;
   }
 
   function renderReceipts(view) {
@@ -397,6 +410,8 @@
   }
 
   appEl.addEventListener("click", async event => {
+    const tabLink = event.target.closest("[data-open-tab]");
+    if (tabLink) return renderPortal(tabLink.dataset.openTab);
     const button = event.target.closest("[data-action]");
     if (!button) return;
     const action = button.dataset.action;

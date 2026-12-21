@@ -2,7 +2,8 @@
   "scripts": {
     "portal:seed-emulator": "node tests/seed-tenant-portal-emulator.cjs",
     "portal:test-service": "node tests/tenant-invitations-service.cjs",
-    "portal:test-app-selection": "node tests/tenant-app-selection.cjs"
+    "portal:test-app-selection": "node tests/tenant-app-selection.cjs",
+    "portal:test-alerts": "node tests/tenant-payment-alerts.cjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
