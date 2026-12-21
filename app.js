@@ -8087,6 +8087,7 @@ function saveExpense() {
             ? (connected ? "Desconectar teste local" : "Conectar proprietário de teste")
             : (connected ? "Conta administrativa conectada" : "Entre na conta e selecione um empreendimento");
         controls.connect.disabled = !isLocalPortalPreview();
+        controls.connect.hidden = !isLocalPortalPreview();
         controls.enable.disabled = !connected || !readyUnit;
         controls.invite.disabled = !connected || !readyUnit;
         controls.copy.disabled = !tenantPortalLastInvitationLink;
@@ -8342,8 +8343,10 @@ function saveExpense() {
             controls.enable.textContent = result.enabled
                 ? "Atualizar dados do contrato"
                 : (isLocalPortalPreview() ? "Habilitar portal no emulador" : "Habilitar Portal do Inquilino");
-            controls.enable.disabled = false;
-            controls.invite.disabled = !result.enabled;
+            var unitReady = !!(unit.currentContractId && String(unit.tenantName || "").trim() && String(unit.tenantEmail || "").trim());
+            controls.enable.disabled = !unitReady;
+            controls.enable.title = unitReady ? "" : (!unit.currentContractId ? "Salve um contrato ativo nesta unidade" : !String(unit.tenantName || "").trim() ? "Cadastre e salve o nome do inquilino" : "Cadastre e salve o e-mail autorizado do inquilino");
+            controls.invite.disabled = !result.enabled || !unitReady;
             controls.revoke.disabled = !result.enabled && !result.invitation;
             controls.preview.disabled = result.status !== "pending";
             controls.noticeAdd.disabled = !result.enabled;
@@ -8360,6 +8363,11 @@ function saveExpense() {
                 controls.preview.disabled = true;
                 controls.status.textContent = "Status: " + (result.enabled ? "portal habilitado; convite ainda não gerado" : "desabilitado") + " · último acesso: não registrado";
             }
+            if (!unitReady) controls.status.textContent = !unit.currentContractId
+                ? "Ação indisponível: salve um contrato ativo para esta unidade."
+                : !String(unit.tenantName || "").trim()
+                    ? "Ação indisponível: cadastre e salve o nome do inquilino."
+                    : "Ação indisponível: cadastre e salve o e-mail autorizado do inquilino.";
         } catch (error) {
             controls.status.textContent = (isLocalPortalPreview() ? "Emulador local: " : "Falha ao consultar o Firebase: ") + (error.message || "não foi possível consultar o status.");
         }
