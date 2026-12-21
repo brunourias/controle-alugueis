@@ -447,19 +447,20 @@
     installButton.focus();
   }
 
-  const isInstalled = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
-  if (isInstalled()) {
-    installButton.textContent = "App instalado";
-    installButton.disabled = true;
-    installButton.title = "O Portal do Inquilino já está instalado neste aparelho.";
+  const isStandaloneWindow = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  if (isStandaloneWindow()) {
+    // display-mode only says that *some* PWA opened this page. It cannot
+    // identify which manifest launched it (for example, the Duster PWA).
+    installButton.textContent = "Ajuda para instalar";
+    installButton.title = "Para instalar o Portal separado, abra o link diretamente no Chrome ou Safari.";
   }
 
   window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); installPrompt = event; });
   window.addEventListener("appinstalled", () => {
     installPrompt = null;
-    installButton.textContent = "App instalado";
+    installButton.textContent = "Portal instalado";
     installButton.disabled = true;
-    installButton.title = "O Portal do Inquilino já está instalado neste aparelho.";
+    installButton.title = "O Portal do Inquilino foi instalado neste aparelho.";
     installHelp.hidden = true;
     toast("Pronto! O Portal do Inquilino foi instalado.");
   });

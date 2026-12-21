@@ -37,7 +37,10 @@ assert.match(tenantPortalIndex, /Adicionar à Tela de Início/, "O portal deve e
 assert.match(tenantPortalIndex, /menu <strong>⋮<\/strong> e escolha <strong>Instalar app/, "O portal deve explicar a instalação no Android");
 assert.match(tenantPortal, /beforeinstallprompt[\s\S]{0,100}installPrompt = event/, "Android deve abrir o instalador nativo quando disponível");
 assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador nativo devem exibir instruções manuais");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v12/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortal, /Ajuda para instalar/, "Uma janela PWA genérica não deve ser identificada falsamente como Portal instalado");
+assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/, "O modo standalone pode pertencer a outro app e não confirma a instalação do portal");
+assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v13/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
 assert.equal(tenantManifest.id, "/controle-alugueis/inquilino/", "Portal do inquilino deve ter identidade PWA exclusiva no Android");
 assert.equal(adminManifest.id, "/controle-alugueis/", "App administrativo deve ter identidade PWA própria, separada do Duster");
 assert.notEqual(tenantManifest.id, adminManifest.id, "App administrativo e portal do inquilino devem instalar como apps independentes");
