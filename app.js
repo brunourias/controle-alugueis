@@ -8404,6 +8404,8 @@ function saveExpense() {
             }
         });
         controls.enable.addEventListener("click", async function () {
+            var portalPanel = document.getElementById("tenantPortalPanel");
+            if (portalPanel) portalPanel.open = true;
             var unit = selectedTenantPortalUnit();
             try {
                 if (!unit) throw new Error("Abra uma unidade para continuar.");
@@ -8415,8 +8417,14 @@ function saveExpense() {
                 unit.tenantPortalEnabled = true;
                 unit.tenantPortalContractId = String(unit.currentContractId || "");
                 saveState();
+                portalPanel = document.getElementById("tenantPortalPanel");
+                if (portalPanel) portalPanel.open = true;
                 await refreshTenantPortalStatus();
-            } catch (error) { renderTenantPortalPanel((isLocalPortalPreview() ? "Não foi possível habilitar no emulador: " : "Não foi possível habilitar o portal: ") + (error.message || error)); }
+            } catch (error) {
+                renderTenantPortalPanel((isLocalPortalPreview() ? "Não foi possível habilitar no emulador: " : "Não foi possível habilitar o portal: ") + (error.message || error));
+                portalPanel = document.getElementById("tenantPortalPanel");
+                if (portalPanel) portalPanel.open = true;
+            }
         });
         controls.invite.addEventListener("click", async function () {
             var unit = selectedTenantPortalUnit();
