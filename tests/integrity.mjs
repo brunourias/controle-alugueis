@@ -40,12 +40,15 @@ assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador na
 assert.match(tenantPortal, /Ajuda para instalar/, "Uma janela PWA genérica não deve ser identificada falsamente como Portal instalado");
 assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/, "O modo standalone pode pertencer a outro app e não confirma a instalação do portal");
 assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v13/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v14/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=14/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
+assert.match(index, /manifest\.json\?v=363/, "O app administrativo deve renovar a identidade PWA em cache");
 assert.equal(tenantManifest.id, "/controle-alugueis/inquilino/", "Portal do inquilino deve ter identidade PWA exclusiva no Android");
 assert.equal(adminManifest.id, "/controle-alugueis/", "App administrativo deve ter identidade PWA própria, separada do Duster");
 assert.notEqual(tenantManifest.id, adminManifest.id, "App administrativo e portal do inquilino devem instalar como apps independentes");
 assert.notEqual(new URL(tenantManifest.id, "https://brunourias.github.io").href, new URL(adminManifest.id, "https://brunourias.github.io").href, "IDs resolvidos pelo Chrome não podem apontar para a mesma PWA");
 assert.notEqual(new URL(adminManifest.id, "https://brunourias.github.io").href, "https://brunourias.github.io/", "App administrativo não pode compartilhar o ID raiz do Duster");
+assert.notEqual(new URL(tenantManifest.id, "https://brunourias.github.io").href, "https://brunourias.github.io/", "Portal do inquilino não pode compartilhar o ID raiz implícito do Duster");
 assert.equal(tenantManifest.short_name, "Portal Inquilino", "Nome curto do portal deve diferenciá-lo no celular");
 assert.match(tenantPortalIndex, /payment-alerts\.js/, "A lógica de alertas deve carregar no portal");
 assert.match(tenantServiceWorker, /payment-alerts\.js/, "A lógica de alertas deve funcionar após instalar o portal");
