@@ -22,6 +22,7 @@ assert.match(app, /hasModalOpen\.removeAttribute\("aria-hidden"\)/, "Ao fechar u
 assert.doesNotThrow(() => new Function(energyCalculations), "energy-calculations.js precisa manter sintaxe válida");
 assert.match(tenantPortalStyles, /:root\{[^}]*--ink:/, "Portal do inquilino deve incluir os estilos-base e tokens visuais");
 assert.match(tenantPortalStyles, /\.auth-card[,{]/, "Login e ativação do portal devem ter layout aplicado");
+assert.match(tenantPortalStyles, /@media\(min-width:700px\)\{body\{padding-bottom:110px\}/, "O conteúdo do portal deve terminar acima da navegação fixa no desktop");
 assert.doesNotMatch(tenantPortal, /state\.invitation\.unitId\}\}<\/strong>/, "A tela de ativação não deve expor identificador técnico da unidade");
 assert.doesNotMatch(index, /Juros \(% ao dia\)/, "A interface não deve apresentar a taxa mensal como juros ao dia");
 assert.match(index, /Juros de mora \(% ao mês\)/, "A unidade da taxa de juros deve estar explícita");
