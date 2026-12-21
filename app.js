@@ -8378,7 +8378,20 @@ function saveExpense() {
                     ? "Enviar ao inquilino o endereço permanente do portal para acessar em outro aparelho."
                     : "Enviar o convite de uso único ao inquilino.";
                 var labels = { pending: "convite aguardando ativação", accepted: "acesso ativado", revoked: "acesso revogado", expired: "convite expirado" };
-                controls.status.textContent = "Status: " + (labels[result.status] || result.status) + " · validade: 72 horas · último acesso: não registrado";
+                var lastAccess = result.lastAccessAt && result.lastAccessAt.toDate
+                    ? result.lastAccessAt.toDate()
+                    : (result.lastAccessAt ? new Date(result.lastAccessAt) : null);
+                var lastAccessText = lastAccess && !isNaN(lastAccess.getTime())
+                    ? lastAccess.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+                    : "ainda não registrado";
+                var frequencyText = result.registered
+                    ? (result.accessCountCapped ? "100+ acessos nos últimos 30 dias" : Number(result.accessesLast30Days || 0) + " acessos nos últimos 30 dias")
+                    : "uso ainda não iniciado";
+                var registrationText = result.status === "accepted"
+                    ? (result.registered ? "ativado" : "aceito; vínculo aguardando confirmação")
+                    : (labels[result.status] || result.status);
+                controls.status.textContent = "Cadastro: " + registrationText +
+                    " · último acesso: " + lastAccessText + " · frequência: " + frequencyText;
             } else {
                 tenantPortalLastInvitationLink = "";
                 tenantPortalShareLink = "";
@@ -13437,8 +13450,8 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             });
             existing.addEventListener("click", function (event) { if (event.target === existing) ModalManager.close(existing); });
         }
-        var title = kind === "tenant" ? "Extrato por inquilino" : kind === "partial" ? "Pagamentos parciais" : kind === "closures" ? "Encerramentos" : kind === "documents" ? "Central de documentos" : kind === "late" ? "Inadimplência" : kind === "contracts" ? "Contratos" : kind === "expenses" ? "Gastos por categoria" : kind === "reconciliation" ? "Conferência financeira" : "Comparativo entre empreendimentos";
-        var description = kind === "tenant" ? "Situação atual de cada contrato e valor mensal." : kind === "partial" ? "Baixas parciais e o saldo ainda em aberto." : kind === "closures" ? "Rescisões, acordos e saldos registrados." : kind === "documents" ? "Recupere recibos, termos e demonstrativos salvos." : kind === "late" ? "Parcelas vencidas e pagamentos realizados após o vencimento." : kind === "contracts" ? "Contratos ativos, renovações próximas e encerramentos." : kind === "expenses" ? "Despesas agrupadas pela categoria no ano selecionado." : kind === "reconciliation" ? "Foto mensal de valores previstos, baixados, encargos, saldo aberto e gastos." : "Comparação financeira entre empreendimentos.";
+        var title = kind === "tenant" ? "Extrato por inquilino" : kind === "partial" ? "Pagamentos parciais" : kind === "closures" ? "Encerramentos" : kind === "documents" ? "Central de documentos" : kind === "late" ? "Inadimplência" : kind === "contracts" ? "Contratos" : kind === "expenses" ? "Gastos por categoria" : kind === "reconciliation" ? "Conferência financeira" : kind === "portal-usage" ? "Uso do Portal do Inquilino" : "Comparativo entre empreendimentos";
+        var description = kind === "tenant" ? "Situação atual de cada contrato e valor mensal." : kind === "partial" ? "Baixas parciais e o saldo ainda em aberto." : kind === "closures" ? "Rescisões, acordos e saldos registrados." : kind === "documents" ? "Recupere recibos, termos e demonstrativos salvos." : kind === "late" ? "Parcelas vencidas e pagamentos realizados após o vencimento." : kind === "contracts" ? "Contratos ativos, renovações próximas e encerramentos." : kind === "expenses" ? "Despesas agrupadas pela categoria no ano selecionado." : kind === "reconciliation" ? "Foto mensal de valores previstos, baixados, encargos, saldo aberto e gastos." : kind === "portal-usage" ? "Cadastro e uso recente por inquilino; os acessos são registrados no contrato autorizado." : "Comparação financeira entre empreendimentos.";
         existing.querySelector("#reportDetailDescription").textContent = description;
         if (kind === "documents") {
             existing.querySelector("#reportDetailTitle").textContent = title;
@@ -13467,6 +13480,13 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
                 });
             });
             ModalManager.open(existing);
+            return;
+        }
+        if (kind === "portal-usage") {
+            existing.querySelector("#reportDetailTitle").textContent = title;
+            existing.querySelector("#reportDetailContent").innerHTML = '<div class="report-detail-metrics"><article><small>Unidades na consulta</small><strong>—</strong><span>Carregando status</span></article><article><small>Cadastro ativado</small><strong>—</strong><span>Consultando</span></article><article><small>Período de uso</small><strong>30 dias</strong><span>Últimos acessos registrados</span></article></div><div class="report-result-list"><article class="report-result-row"><span><small>Status</small><strong>Consultando o Portal do Inquilino…</strong></span></article></div>';
+            ModalManager.open(existing);
+            refreshTenantPortalUsageReport(existing);
             return;
         }
         var rows = [];
@@ -13523,6 +13543,60 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         ModalManager.open(existing);
     }
 
+    async function refreshTenantPortalUsageReport(modal) {
+        var requestId = Number(modal.dataset.portalUsageRequest || 0) + 1;
+        modal.dataset.portalUsageRequest = String(requestId);
+        var units = scopedUnits().slice();
+        var title = "Uso do Portal do Inquilino";
+        var statusRows = [];
+        var enabledCount = 0;
+        var registeredCount = 0;
+        if (!activateTenantPortalCloudContext()) {
+            statusRows = [["—", "—", "Conecte a conta do proprietário no Portal de uma unidade para consultar os status.", "—", "—"]];
+        } else {
+            statusRows = await Promise.all(units.map(async function (unit) {
+                var tenant = String(unit.tenantName || "").trim();
+                if (!tenant) return [unit.name, "—", "Sem inquilino ativo", "—", "—"];
+                if (!activeContractIdForUnit(unit)) return [unit.name, tenant, "Sem contrato ativo", "—", "—"];
+                if (!String(unit.tenantEmail || "").trim()) return [unit.name, tenant, "E-mail não cadastrado", "—", "—"];
+                try {
+                    var result = await window.TenantInvitations.getTenantPortalStatus(
+                        tenantPortalEmulatorDb,
+                        { workspaceId: tenantPortalWorkspaceId(), unitId: String(unit.id) },
+                        tenantPortalEmulatorAuth
+                    );
+                    if (result.enabled) enabledCount += 1;
+                    if (result.registered) registeredCount += 1;
+                    var labels = { pending: "Aguardando cadastro", accepted: result.registered ? "Cadastrado e autorizado" : "Vínculo a confirmar", revoked: "Acesso revogado", expired: "Convite expirado", enabled: "Convite ainda não gerado", disabled: "Portal desabilitado", not_found: "Ainda não habilitado" };
+                    var lastAccess = result.lastAccessAt && result.lastAccessAt.toDate
+                        ? result.lastAccessAt.toDate()
+                        : (result.lastAccessAt ? new Date(result.lastAccessAt) : null);
+                    var lastText = lastAccess && !isNaN(lastAccess.getTime())
+                        ? lastAccess.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+                        : "Ainda não acessou";
+                    var frequency = result.registered
+                        ? (result.accessCountCapped ? "100+ acessos" : Number(result.accessesLast30Days || 0) + " acessos")
+                        : "—";
+                    return [unit.name, tenant, labels[result.status] || result.status, lastText, frequency];
+                } catch (error) {
+                    return [unit.name, tenant, "Consulta indisponível: " + (error.message || "falha no Firebase"), "—", "—"];
+                }
+            }));
+        }
+        if (!document.body.contains(modal) || Number(modal.dataset.portalUsageRequest) !== requestId) return;
+        var enterpriseLabel = selectedEmpreendimentoId === "todos" ? "Todos os empreendimentos" : ((state.empreendimentos.find(function (item) { return item.id === selectedEmpreendimentoId; }) || {}).name || "Empreendimento");
+        var headings = ["Unidade", "Inquilino", "Cadastro / acesso", "Último acesso", "Frequência · 30 dias"];
+        var summary = '<div class="report-detail-metrics"><article><small>Unidades na consulta</small><strong>' + units.length + '</strong><span>Escopo selecionado</span></article><article><small>Portal habilitado</small><strong>' + enabledCount + '</strong><span>' + registeredCount + ' cadastro(s) ativado(s)</span></article><article><small>Frequência</small><strong>Últimos 30 dias</strong><span>Até 100 eventos recentes por contrato</span></article></div>';
+        var rowsHtml = '<div class="report-result-list">' + (statusRows.length ? statusRows.map(function (row) {
+            return '<article class="report-result-row">' + row.map(function (cell, index) {
+                return '<span><small>' + escapeHtml(headings[index]) + '</small><strong>' + escapeHtml(String(cell)) + '</strong></span>';
+            }).join("") + '</article>';
+        }).join("") : '<article class="report-result-row"><span><strong>Nenhuma unidade encontrada no escopo selecionado.</strong></span></article>') + '</div>';
+        modal.querySelector("#reportDetailTitle").textContent = title;
+        modal.querySelector("#reportDetailDescription").textContent = "Empreendimento: " + enterpriseLabel + ". O acesso só conta como cadastrado quando o convite foi ativado pela conta autorizada.";
+        modal.querySelector("#reportDetailContent").innerHTML = summary + rowsHtml;
+    }
+
     document.addEventListener("click", function (event) {
         var expenseEmpty = event.target.closest("[data-empty-expense]");
         if (expenseEmpty) openExpenseModal();
@@ -13567,7 +13641,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             var destination = button.dataset.reportDestination;
             if (destination === "energy") { openEnergyRate(); return; }
             if (destination === "water") { openWaterRate(); return; }
-            if (destination === "tenant" || destination === "partial" || destination === "enterprises" || destination === "closures" || destination === "documents" || destination === "contracts" || destination === "late" || destination === "expenses" || destination === "reconciliation") { openReportDetail(destination); return; }
+            if (destination === "tenant" || destination === "partial" || destination === "enterprises" || destination === "closures" || destination === "documents" || destination === "contracts" || destination === "late" || destination === "expenses" || destination === "reconciliation" || destination === "portal-usage") { openReportDetail(destination); return; }
             if (destination === "tax") { activeMobileShortcut = "tax"; showAppView("tax"); return; }
         });
     });

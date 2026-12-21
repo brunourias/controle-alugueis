@@ -204,6 +204,20 @@
       }));
       state.contracts = loaded.filter(Boolean);
       state.views = new Map(state.contracts.map(item => [item.access.contractId, item.projection]));
+      await Promise.all(state.contracts.map(async item => {
+        const sessionKey = "tenant-portal-session:" + state.user.uid + ":" + item.access.contractId;
+        try {
+          if (sessionStorage.getItem(sessionKey)) return;
+          sessionStorage.setItem(sessionKey, "pending");
+          await TenantInvitations.recordTenantPortalAccess(state.db, item.access.contractId, state.auth);
+          sessionStorage.setItem(sessionKey, "recorded");
+        } catch (error) {
+          try { sessionStorage.removeItem(sessionKey); } catch (_) { /* storage may be unavailable */ }
+          // Usage telemetry must never prevent an authorized tenant from
+          // seeing their contract. Firestore rules remain the authority.
+          console.warn("Portal do Inquilino: não foi possível registrar o acesso", error);
+        }
+      }));
       const requestsByContract = await Promise.all(state.contracts.map(async item => {
         try { return [item.access.contractId, await TenantInvitations.listTenantMaintenanceRequests(state.db, item.access.contractId, state.auth)]; }
         catch (_) { return [item.access.contractId, []]; }
@@ -361,7 +375,27 @@
 
   function renderReceipts(view) {
     const receipts = sortedInstallments(view).flatMap(item => (Array.isArray(item.payments) ? item.payments : []).map((payment, index) => ({ item, payment, index }))).filter(row => Number(row.payment.total) > 0);
-    return `<div class="eyebrow">COMPROVANTES REGISTRADOS</div><h1>Recibos</h1><p class="muted">Baixas registradas no seu contrato.</p>${receipts.length ? receipts.map(({ item, payment, index }) => `<article class="receipt-card"><div class="receipt-symbol">✓</div><div class="receipt-copy"><strong>${escapeHtml(monthName(item.period))}</strong><small>Pagamento ${index + 1} · ${date(payment.paidAt || item.paidAt)}</small></div><strong class="receipt-value">${money(payment.total)}</strong><details><summary>Ver composição</summary><div class="receipt-detail"><span>Aluguel</span><strong>${money(payment.principal)}</strong>${Number(payment.fine) ? `<span>Multa</span><strong>${money(payment.fine)}</strong>` : ""}${Number(payment.interest) ? `<span>Juros</span><strong>${money(payment.interest)}</strong>` : ""}</div></details></article>`).join("") : `<section class="empty-card"><strong>Nenhum recibo publicado</strong><p>Quando um pagamento for baixado e registrado pelo proprietário, o recibo aparecerá aqui.</p></section>`}<div class="inline-notice">Nesta fase, o portal mostra os lançamentos confirmados. Arquivos PDF de recibo não são gerados automaticamente.</div>`;
+    return `<div class="eyebrow">COMPROVANTES REGISTRADOS</div><h1>Recibos</h1><p class="muted">Baixas registradas no seu contrato. Você pode imprimir ou salvar cada comprovante como PDF.</p>${receipts.length ? receipts.map(({ item, payment, index }) => `<article class="receipt-card"><div class="receipt-symbol">✓</div><div class="receipt-copy"><strong>${escapeHtml(monthName(item.period))}</strong><small>Pagamento ${index + 1} · ${date(payment.paidAt || item.paidAt)}</small></div><strong class="receipt-value">${money(payment.total)}</strong><details><summary>Ver composição</summary><div class="receipt-detail"><span>Aluguel</span><strong>${money(payment.principal)}</strong>${Number(payment.fine) ? `<span>Multa</span><strong>${money(payment.fine)}</strong>` : ""}${Number(payment.interest) ? `<span>Juros</span><strong>${money(payment.interest)}</strong>` : ""}</div></details><button class="secondary receipt-print-button" type="button" data-action="print-receipt" data-period="${escapeHtml(item.period)}" data-payment-index="${index}">Salvar / imprimir PDF</button></article>`).join("") : `<section class="empty-card"><strong>Nenhum recibo publicado</strong><p>Quando um pagamento for baixado e registrado pelo proprietário, o comprovante aparecerá aqui.</p></section>`}<div class="inline-notice">Comprovante informativo gerado com os valores registrados pelo proprietário. Não contém assinatura digital nem substitui um recibo assinado.</div>`;
+  }
+
+  function printReceipt(period, paymentIndex) {
+    const view = currentView();
+    const item = view && (view.installments || []).find(row => row.period === period);
+    const payment = item && Array.isArray(item.payments) ? item.payments[paymentIndex] : null;
+    if (!view || !item || !payment) return toast("Este comprovante não está mais disponível.");
+    const popup = window.open("", "_blank");
+    if (!popup) return toast("Permita a abertura da janela para imprimir ou salvar o PDF.");
+    const detail = [
+      ["Aluguel", money(payment.principal)],
+      ...(Number(payment.fine) > 0 ? [["Multa", money(payment.fine)]] : []),
+      ...(Number(payment.interest) > 0 ? [["Juros", money(payment.interest)]] : [])
+    ];
+    const rows = detail.map(([label, value]) => `<div class="row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
+    const issuedAt = new Date().toLocaleDateString("pt-BR");
+    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Comprovante · ${escapeHtml(monthName(item.period))}</title><style>*{box-sizing:border-box}body{margin:0;padding:30px;background:#f2f7f5;color:#123e3a;font:15px/1.5 Arial,sans-serif}.paper{max-width:720px;margin:0 auto;padding:34px;border:1px solid #d7e8e3;border-radius:16px;background:white}.eyebrow{color:#087f75;font-size:11px;font-weight:bold;letter-spacing:.12em}h1{margin:7px 0 3px;font-size:25px}.sub{margin:0 0 24px;color:#638078}.row{display:flex;justify-content:space-between;gap:18px;padding:11px 0;border-top:1px solid #e5efec}.total{margin-top:8px;color:#075d57;font-size:20px}.note{margin-top:25px;padding:12px;border-radius:10px;background:#f2f7f5;color:#526b64;font-size:12px}.toolbar{max-width:720px;margin:0 auto 12px;text-align:right}button{padding:10px 15px;border:0;border-radius:9px;background:#087f75;color:white;font-weight:bold}@media print{body{padding:0;background:white}.paper{border:0;border-radius:0;padding:10mm}.toolbar{display:none}}</style></head><body><div class="toolbar"><button type="button" onclick="window.print()">Imprimir / salvar PDF</button></div><main class="paper"><div class="eyebrow">MEU ALUGUEL · COMPROVANTE INFORMATIVO</div><h1>Pagamento registrado</h1><p class="sub">${escapeHtml(view.propertyName || "Empreendimento")} · ${escapeHtml(view.unitName || "Unidade")}</p><div class="row"><span>Inquilino</span><strong>${escapeHtml(view.tenantName || "Não informado")}</strong></div><div class="row"><span>Competência</span><strong>${escapeHtml(monthName(item.period))}</strong></div><div class="row"><span>Data registrada</span><strong>${escapeHtml(date(payment.paidAt || item.paidAt))}</strong></div>${rows}<div class="row total"><span>Total registrado</span><strong>${escapeHtml(money(payment.total))}</strong></div><p class="note">Emitido em ${escapeHtml(issuedAt)}. Este documento reproduz uma baixa publicada pelo proprietário no Portal do Inquilino; não contém assinatura digital e não substitui um recibo assinado.</p></main><script>window.addEventListener("load",function(){setTimeout(function(){window.print()},200)})<\/script></body></html>`;
+    popup.document.open();
+    popup.document.write(html);
+    popup.document.close();
   }
 
   function renderContract(view) {
@@ -422,6 +456,7 @@
       try { await navigator.clipboard.writeText(button.dataset.copy); toast("Chave PIX copiada. Agora use o app do seu banco."); }
       catch (_) { toast("Não foi possível copiar. Selecione a chave e copie manualmente."); }
     }
+    if (action === "print-receipt") printReceipt(button.dataset.period, Number(button.dataset.paymentIndex));
   });
   appEl.addEventListener("submit", event => {
     if (event.target.id !== "maintenanceRequestForm") return;

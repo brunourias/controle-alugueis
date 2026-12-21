@@ -40,9 +40,9 @@ assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador na
 assert.match(tenantPortal, /Ajuda para instalar/, "Uma janela PWA genérica não deve ser identificada falsamente como Portal instalado");
 assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/, "O modo standalone pode pertencer a outro app e não confirma a instalação do portal");
 assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v14/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
-assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=14/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
-assert.match(index, /manifest\.json\?v=364/, "O app administrativo deve renovar a identidade PWA em cache");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v15/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=15/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
+assert.match(index, /manifest\.json\?v=365/, "O app administrativo deve renovar a identidade PWA em cache");
 assert.match(index, /id="accountGateProgress"[^>]*role="status"/, "A atualização deve exibir progresso enquanto a sessão do app é verificada");
 assert.match(app, /accountGate\.classList\.toggle\("is-verifying"/, "A inicialização autenticada não pode deixar a janela toda branca durante a verificação");
 assert.match(styles, /\.account-gate\.is-verifying\s*\{\s*opacity:\s*1/s, "A camada de progresso de acesso deve permanecer visível após atualizar o PWA");
@@ -60,6 +60,13 @@ assert.match(tenantPaymentAlerts, /function daysUntilDue[\s\S]{0,850}function li
 assert.match(tenantPortal, /data-open-tab="avisos"/, "Dashboard deve oferecer acesso direto aos alertas");
 assert.match(tenantPortal, /Mensagem do proprietário/, "Portal deve exibir comunicados enviados pelo proprietário");
 assert.match(tenantPortal, /Saldo publicado:/, "Alertas financeiros devem mostrar o saldo projetado publicado");
+assert.match(tenantPortal, /recordTenantPortalAccess/, "Cada sessão autorizada deve registrar uso no contrato ativo");
+assert.match(app, /acessos nos últimos 30 dias/, "Cadastro da unidade deve resumir a frequência de uso do inquilino");
+assert.match(index, /data-report-destination="portal-usage"/, "Relatórios deve oferecer consulta consolidada de cadastro e uso do portal");
+assert.match(app, /refreshTenantPortalUsageReport\(existing\)/, "A consulta consolidada deve buscar o estado de cada unidade autorizada");
+assert.match(firestoreRules, /match \/tenantUsage\//, "Eventos de uso precisam de regras Firestore específicas");
+assert.match(tenantPortal, /data-action="print-receipt"/, "O inquilino deve conseguir imprimir/salvar cada comprovante como PDF");
+assert.match(tenantPortal, /não contém assinatura digital/, "O comprovante automático não pode se apresentar como recibo assinado");
 assert.match(tenantPortalStyles, /\.nav-alert-count/, "A navegação deve destacar avisos disponíveis");
 assert.doesNotMatch(tenantPortal, /state\.invitation\.unitId\}\}<\/strong>/, "A tela de ativação não deve expor identificador técnico da unidade");
 assert.doesNotMatch(index, /Juros \(% ao dia\)/, "A interface não deve apresentar a taxa mensal como juros ao dia");

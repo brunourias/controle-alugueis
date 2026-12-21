@@ -300,7 +300,32 @@
     if (!invitations.length) return { enabled: unitData.tenantPortalEnabled === true, status: unitData.tenantPortalEnabled ? 'enabled' : 'disabled', invitation: null };
     const invitation = invitations[0];
     if (invitation.status === 'pending' && invitation.expiresAt && invitation.expiresAt.toMillis() <= Date.now()) invitation.status = 'expired';
-    return { enabled: unitData.tenantPortalEnabled === true, status: invitation.status, invitation, lastAccessAt: null };
+    let registered = false;
+    let lastAccessAt = null;
+    let accessesLast30Days = 0;
+    let accessCountCapped = false;
+    if (invitation.status === 'accepted' && invitation.tenantUid && invitation.contractId) {
+      const viewSnapshot = await db.collection('tenantViews').doc(String(invitation.contractId)).get();
+      registered = unitData.tenantPortalEnabled === true &&
+        String(unitData.tenantPortalContractId || '') === String(invitation.contractId) &&
+        String(unitData.currentContractId || '') === String(invitation.contractId) &&
+        viewSnapshot.exists && viewSnapshot.data().enabled === true &&
+        viewSnapshot.data().tenantUid === invitation.tenantUid &&
+        String(viewSnapshot.data().unitId) === String(invitation.unitId) &&
+        String(viewSnapshot.data().workspaceId) === String(invitation.workspaceId);
+      if (registered) {
+        const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const events = await db.collection('tenantUsage').doc(String(invitation.contractId))
+          .collection('users').doc(String(invitation.tenantUid)).collection('events')
+          .orderBy('accessedAt', 'desc').limit(100).get();
+        const rows = events.docs.map(snapshot => snapshot.data());
+        lastAccessAt = rows.length ? rows[0].accessedAt || null : null;
+        accessesLast30Days = rows.filter(row => row.accessedAt && row.accessedAt.toMillis && row.accessedAt.toMillis() >= since).length;
+        accessCountCapped = rows.length === 100 && accessesLast30Days === 100;
+      }
+    }
+    return { enabled: unitData.tenantPortalEnabled === true, status: invitation.status, invitation,
+      registered, lastAccessAt, accessesLast30Days, accessCountCapped };
   }
 
   async function getTenantContractView(db, contractId, auth) {
@@ -311,6 +336,24 @@
     const view = await db.collection('tenantViews').doc(String(contractId)).get();
     if (!view.exists || view.data().tenantUid !== user.uid || view.data().enabled !== true) throw new Error('Os dados deste contrato não estão disponíveis para sua conta.');
     return view.data();
+  }
+
+  async function recordTenantPortalAccess(db, contractId, auth) {
+    const user = assertVerifiedTenant(auth);
+    const safeContractId = String(contractId || '');
+    if (!safeContractId) throw new Error('Contrato não informado para registrar o acesso.');
+    // Re-read both the access grant and the minimized projection before each
+    // event. Firestore rules repeat these checks so bypassing this client call
+    // cannot create activity for another UID or an ended/revoked contract.
+    await getTenantContractView(db, safeContractId, auth);
+    const eventRef = db.collection('tenantUsage').doc(safeContractId)
+      .collection('users').doc(user.uid).collection('events').doc();
+    await eventRef.set({
+      uid: user.uid,
+      contractId: safeContractId,
+      accessedAt: root.firebase.firestore.FieldValue.serverTimestamp()
+    });
+    return eventRef.id;
   }
 
   async function getTenantAccessStatus(db, uid, contractId, auth) {
@@ -383,7 +426,7 @@
   const api = {
     emulatorApp, appForCurrentEnvironment, isProductionHost, connectDemoOwner, enableTenantPortal, createTenantInvitation,
     validateTenantInvitation, acceptTenantInvitation, revokeTenantAccess,
-    revokeTenantPortal, getTenantPortalStatus, getTenantContractView, getTenantAccessStatus,
+    revokeTenantPortal, getTenantPortalStatus, getTenantContractView, getTenantAccessStatus, recordTenantPortalAccess,
     createTenantMaintenanceRequest, listTenantMaintenanceRequests, listTenantMaintenanceRequestsForOwner,
     updateTenantMaintenanceRequest,
     demoWorkspaceId: DEMO_WORKSPACE_ID, demoOwnerEmail: DEMO_OWNER_EMAIL, syncTenantPortalFromAdmin

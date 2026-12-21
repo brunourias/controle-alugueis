@@ -350,6 +350,32 @@ service cloud.firestore {
       allow delete: if signedIn() && contractManager(resource.data.workspaceId);
     }
 
+    // Minimal usage telemetry is separate from both the administrative unit
+    // and the tenant projection. A tenant can append a timestamp only for
+    // their own active/current contract; only its contract managers can read
+    // the events. Events are append-only so a tenant cannot rewrite history.
+    match /tenantUsage/{contractId}/users/{uid}/events/{eventId} {
+      allow create: if signedIn() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(["uid", "contractId", "accessedAt"]) &&
+        request.resource.data.uid == uid && request.resource.data.contractId == contractId &&
+        request.resource.data.accessedAt == request.time &&
+        exists(tenantAccessPath(uid, contractId)) &&
+        get(tenantAccessPath(uid, contractId)).data.active == true &&
+        exists(/databases/$(database)/documents/tenantViews/$(contractId)) &&
+        get(/databases/$(database)/documents/tenantViews/$(contractId)).data.enabled == true &&
+        get(/databases/$(database)/documents/tenantViews/$(contractId)).data.tenantUid == uid &&
+        currentPortalContract(
+          get(/databases/$(database)/documents/tenantViews/$(contractId)).data.workspaceId,
+          get(/databases/$(database)/documents/tenantViews/$(contractId)).data.unitId,
+          contractId,
+          get(/databases/$(database)/documents/tenantViews/$(contractId)).data.tenantEmail
+        );
+      allow get, list: if signedIn() &&
+        exists(/databases/$(database)/documents/tenantViews/$(contractId)) &&
+        contractManager(get(/databases/$(database)/documents/tenantViews/$(contractId)).data.workspaceId);
+      allow update, delete: if false;
+    }
+
     // Maintenance requests are separate from the admin state. A tenant can
     // create and read only for their active, current contract; only a workspace
     // contract manager can change status or leave a reply.

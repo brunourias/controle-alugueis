@@ -61,8 +61,14 @@ async function main() {
   assert.equal(accepted.contractId, contractId);
   const projection = await service.getTenantContractView(db, contractId, auth);
   assert.equal(projection.tenantEmail, tenantEmail);
+  const accessEventId = await service.recordTenantPortalAccess(db, contractId, auth);
+  assert.match(accessEventId, /^[a-zA-Z0-9]+$/);
   await auth.signOut();
   await service.connectDemoOwner(app);
+  status = await service.getTenantPortalStatus(db, { workspaceId: unit.workspaceId, unitId }, auth);
+  assert.equal(status.registered, true);
+  assert.equal(status.accessesLast30Days, 1);
+  assert.ok(status.lastAccessAt && status.lastAccessAt.toMillis() <= Date.now());
   unit.tenantPortalEnabled = true;
   unit.tenantPortalContractId = contractId;
   unit.projection = {
@@ -122,6 +128,7 @@ async function main() {
   assert.equal(status.status, 'revoked');
   await auth.signOut();
   console.log('PASS: SDK compat no Emulator — habilitar, criar token 256-bit/72h, consultar status e revogar.');
+  console.log('PASS: acesso ativo registra sessão; proprietário consulta cadastro, último acesso e sessões dos últimos 30 dias.');
   console.log('PASS: Auth Emulator — e-mail verificado, convite ativado uma vez, projeção mínima lida e acesso revogado/bloqueado.');
   console.log('PASS: um convite novo permite reativar o próprio contrato após revogação; convite antigo não reativa.');
 }

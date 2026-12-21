@@ -71,6 +71,7 @@ async function main() {
 
   const joao = env.authenticatedContext('tenant-joao', { email: 'joao@example.com', email_verified: true }).firestore();
   const otherEmail = env.authenticatedContext('tenant-wrong-email', { email: 'wrong@example.com', email_verified: true }).firestore();
+  const otherOwner = env.authenticatedContext('owner-other', { email: 'other-owner@example.com', email_verified: true }).firestore();
   const unverified = env.authenticatedContext('tenant-unverified', { email: 'joao@example.com', email_verified: false }).firestore();
   const joaoInvite = doc(joao, `tenantInvitations/${invitationId}`);
   const joaoAccess = doc(joao, `tenantAccess/tenant-joao/contracts/${contractId}`);
@@ -100,6 +101,20 @@ async function main() {
   assert.equal(tenantView.data().utilities[0].amount, 70);
   assert.equal(tenantView.data().notices[0].title, 'Manutenção');
   assert.equal(tenantView.data().pix.key, 'bruno@example.com');
+  const usageEvent = doc(joao, `tenantUsage/${contractId}/users/tenant-joao/events/session-1`);
+  await assertSucceeds(setDoc(usageEvent, {
+    uid: 'tenant-joao', contractId, accessedAt: serverTimestamp()
+  }), 'inquilino registra a própria sessão ativa');
+  await assertFails(getDoc(usageEvent), 'inquilino não altera nem consulta a trilha de uso');
+  await assertFails(setDoc(doc(joao, `tenantUsage/${contractId}/users/tenant-wrong-email/events/forged`), {
+    uid: 'tenant-wrong-email', contractId, accessedAt: serverTimestamp()
+  }), 'inquilino não registra uso no UID de outra pessoa');
+  const ownerUsage = await assertSucceeds(getDocs(collection(owner,
+    `tenantUsage/${contractId}/users/tenant-joao/events`)), 'proprietário consulta uso do contrato');
+  assert.equal(ownerUsage.size, 1);
+  await assertFails(getDocs(collection(otherOwner,
+    `tenantUsage/${contractId}/users/tenant-joao/events`)), 'outro proprietário não consulta a frequência do inquilino');
+  await assertFails(updateDoc(usageEvent, { uid: 'tenant-joao' }), 'evento de uso não pode ser alterado');
   await assertFails(updateDoc(doc(joao, `tenantViews/${contractId}`), { rent: 1 }), 'inquilino não altera valor do contrato');
   await assertFails(updateDoc(doc(joao, `tenantViews/${contractId}`), { pix: { key: 'attacker@example.com' } }), 'inquilino não altera a chave PIX');
   await assertFails(updateDoc(doc(joao, `tenantViews/${contractId}`), { utilities: [] }), 'inquilino não altera rateios');
@@ -157,6 +172,9 @@ async function main() {
   assert.equal(revoked.data().active, false);
   await assertFails(getDoc(doc(joao, `tenantViews/${contractId}`)), 'revogação bloqueia projeção do contrato');
   await assertFails(updateDoc(joaoAccess, { active: true, revokedBy: ownerUid }), 'vínculo revogado não pode ser reativado pelo inquilino');
+  await assertFails(setDoc(doc(joao, `tenantUsage/${contractId}/users/tenant-joao/events/session-after-revoke`), {
+    uid: 'tenant-joao', contractId, accessedAt: serverTimestamp()
+  }), 'revogação bloqueia novos registros de uso');
 
   const replacementInvitationId = 'b'.repeat(64);
   await assertSucceeds(setDoc(doc(owner, `tenantInvitations/${replacementInvitationId}`), {
@@ -224,6 +242,7 @@ async function main() {
   console.log('PASS: ativação atômica; reutilização negada');
   console.log('PASS: isolamento por UID, proprietário e documento administrativo');
   console.log('PASS: manutenção — criação e leitura pelo inquilino; resposta e status apenas pelo proprietário');
+  console.log('PASS: uso do app — escrita própria, leitura pelo proprietário, sem adulteração e bloqueio após revogação');
   console.log('PASS: inquilino não altera vínculo; revogação bloqueia reativação');
   console.log('PASS: troca do contrato invalida convite pendente');
   console.log('PASS: duas aceitações concorrentes resultam em um único UID ativo');
