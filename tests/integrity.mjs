@@ -9,6 +9,7 @@ const styles = readFileSync("styles.css", "utf8");
 const firestoreRules = readFileSync("firestore.rules", "utf8");
 const tenantPortalStyles = readFileSync("inquilino/portal.css", "utf8");
 const tenantPortal = readFileSync("inquilino/portal.js", "utf8");
+const tenantServiceWorker = readFileSync("inquilino/sw.js", "utf8");
 
 assert.doesNotThrow(() => new Function(app), "app.js precisa manter sintaxe válida");
 assert.match(
@@ -23,6 +24,11 @@ assert.doesNotThrow(() => new Function(energyCalculations), "energy-calculations
 assert.match(tenantPortalStyles, /:root\{[^}]*--ink:/, "Portal do inquilino deve incluir os estilos-base e tokens visuais");
 assert.match(tenantPortalStyles, /\.auth-card[,{]/, "Login e ativação do portal devem ter layout aplicado");
 assert.match(tenantPortalStyles, /@media\(min-width:700px\)\{body\{padding-bottom:110px\}/, "O conteúdo do portal deve terminar acima da navegação fixa no desktop");
+assert.match(app, /controls\.copy\.textContent = isLocalPortalPreview\(\) \? "Copiar link de teste" : "Copiar link do convite"/, "O botão de convite deve distinguir emulador local de produção");
+assert.match(app, /Copiar link para o celular/, "Após ativação, o proprietário deve conseguir compartilhar o endereço permanente com outro aparelho");
+assert.match(tenantPortal, /getTenantAccessStatus\(state\.db, state\.user\.uid, null, state\.auth\)[\s\S]{0,260}state\.invitationId = null/, "Um link de uso único já consumido deve abrir os contratos que pertencem à conta autenticada");
+assert.match(tenantPortal, /já ativou o acesso em outro aparelho/, "Falhas de convite devem explicar como entrar em outro dispositivo após a ativação");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v9/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
 assert.doesNotMatch(tenantPortal, /state\.invitation\.unitId\}\}<\/strong>/, "A tela de ativação não deve expor identificador técnico da unidade");
 assert.doesNotMatch(index, /Juros \(% ao dia\)/, "A interface não deve apresentar a taxa mensal como juros ao dia");
 assert.match(index, /Juros de mora \(% ao mês\)/, "A unidade da taxa de juros deve estar explícita");

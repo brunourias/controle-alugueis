@@ -486,6 +486,8 @@ var historyRent = document.getElementById("historyRent");
     var tenantPortalEmulatorAuth = null;
     var tenantPortalEmulatorDb = null;
     var tenantPortalLastInvitationLink = "";
+    var tenantPortalShareLink = "";
+    var tenantPortalLinkKind = "invite";
     var tenantPortalStatusRequest = 0;
     var tenantPortalProjectionTimer = null;
     var firebaseStorage = null;
@@ -8047,6 +8049,13 @@ function saveExpense() {
         return url.href;
     }
 
+    function tenantPortalBaseUrl() {
+        var url = new URL("inquilino/", window.location.href);
+        url.search = "";
+        url.hash = "";
+        return url.href;
+    }
+
     function activateTenantPortalCloudContext() {
         if (isLocalPortalPreview()) return !!(tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser && tenantPortalEmulatorDb);
         if (!window.TenantInvitations || !window.TenantInvitations.isProductionHost()) return false;
@@ -8060,6 +8069,14 @@ function saveExpense() {
     function renderTenantPortalPanel(message) {
         var controls = tenantPortalElements();
         if (!controls.status) return;
+        controls.copy.textContent = isLocalPortalPreview() ? "Copiar link de teste" : "Copiar link do convite";
+        controls.copy.title = isLocalPortalPreview()
+            ? "Este convite só funciona no emulador local deste computador."
+            : "Copie o link publicado para o inquilino abrir em qualquer dispositivo.";
+        var actionGroup = controls.copy.closest(".unit-contract-actions");
+        if (actionGroup) actionGroup.setAttribute("aria-label", isLocalPortalPreview()
+            ? "Ações do Portal do Inquilino no emulador local"
+            : "Ações do Portal do Inquilino no ambiente publicado");
         activateTenantPortalCloudContext();
         var unit = selectedTenantPortalUnit();
         var connected = !!(tenantPortalEmulatorAuth && tenantPortalEmulatorAuth.currentUser);
@@ -8344,12 +8361,26 @@ function saveExpense() {
             controls.noticeAdd.disabled = !result.enabled;
             if (result.invitation) {
                 tenantPortalLastInvitationLink = tenantPortalInvitationUrl(result.invitation.id);
-                controls.copy.disabled = result.status !== "pending";
-                controls.whatsapp.disabled = isLocalPortalPreview() || result.status !== "pending";
+                tenantPortalLinkKind = result.status === "accepted" ? "portal" : "invite";
+                tenantPortalShareLink = tenantPortalLinkKind === "portal" ? tenantPortalBaseUrl() : tenantPortalLastInvitationLink;
+                controls.copy.textContent = tenantPortalLinkKind === "portal"
+                    ? (isLocalPortalPreview() ? "Link do portal (teste local)" : "Copiar link para o celular")
+                    : (isLocalPortalPreview() ? "Copiar link de teste" : "Copiar link do convite");
+                controls.copy.disabled = result.status !== "pending" && !(result.status === "accepted" && !isLocalPortalPreview());
+                controls.copy.title = tenantPortalLinkKind === "portal"
+                    ? (isLocalPortalPreview() ? "O portal local não pode ser acessado pelo celular." : "Acesso já ativado: abra no celular e entre com a mesma Conta Google, sem reutilizar o convite.")
+                    : (isLocalPortalPreview() ? "Este convite só funciona no emulador local deste computador." : "Link individual de uso único, válido por 72 horas.");
+                controls.whatsapp.disabled = isLocalPortalPreview() || !["pending", "accepted"].includes(result.status);
+                controls.whatsapp.title = tenantPortalLinkKind === "portal"
+                    ? "Enviar ao inquilino o endereço permanente do portal para acessar em outro aparelho."
+                    : "Enviar o convite de uso único ao inquilino.";
                 var labels = { pending: "convite aguardando ativação", accepted: "acesso ativado", revoked: "acesso revogado", expired: "convite expirado" };
                 controls.status.textContent = "Status: " + (labels[result.status] || result.status) + " · validade: 72 horas · último acesso: não registrado";
             } else {
                 tenantPortalLastInvitationLink = "";
+                tenantPortalShareLink = "";
+                tenantPortalLinkKind = "invite";
+                controls.copy.textContent = isLocalPortalPreview() ? "Copiar link de teste" : "Copiar link do convite";
                 controls.copy.disabled = true;
                 controls.whatsapp.disabled = true;
                 controls.preview.disabled = false;
@@ -8382,6 +8413,8 @@ function saveExpense() {
                     await tenantPortalEmulatorAuth.signOut();
                     tenantPortalEmulatorApp = tenantPortalEmulatorAuth = tenantPortalEmulatorDb = null;
                     tenantPortalLastInvitationLink = "";
+                    tenantPortalShareLink = "";
+                    tenantPortalLinkKind = "invite";
                     renderTenantPortalPanel("Sessão local encerrada. A conta Firebase principal do app não foi alterada.");
                     return;
                 }
@@ -8427,24 +8460,32 @@ function saveExpense() {
                 if (!unit.tenantPortalEnabled) throw new Error("Habilite o Portal do Inquilino primeiro.");
                 var result = await window.TenantInvitations.createTenantInvitation(tenantPortalEmulatorDb, tenantPortalLocalData(unit), tenantPortalEmulatorAuth);
                 tenantPortalLastInvitationLink = tenantPortalInvitationUrl(result.id);
+                tenantPortalShareLink = tenantPortalLastInvitationLink;
+                tenantPortalLinkKind = "invite";
                 await refreshTenantPortalStatus();
                 notifyUser(isLocalPortalPreview() ? "Convite de teste criado no Firebase Emulator; ele só funciona localmente." : "Convite criado. Copie o link ou escolha Compartilhar pelo WhatsApp.");
             } catch (error) { renderTenantPortalPanel((isLocalPortalPreview() ? "Não foi possível gerar convite no emulador: " : "Não foi possível gerar convite: ") + (error.message || error)); }
         });
         controls.copy.addEventListener("click", async function () {
-            if (!tenantPortalLastInvitationLink) { renderTenantPortalPanel("Ainda não há link para copiar. Habilite o portal e gere um convite primeiro."); return; }
-            try { await navigator.clipboard.writeText(tenantPortalLastInvitationLink); }
+            var link = tenantPortalShareLink || tenantPortalLastInvitationLink;
+            if (!link) { renderTenantPortalPanel("Ainda não há link para copiar. Habilite o portal e gere um convite primeiro."); return; }
+            try { await navigator.clipboard.writeText(link); }
             catch (error) {
-                var field = document.createElement("textarea"); field.value = tenantPortalLastInvitationLink; document.body.appendChild(field); field.select(); document.execCommand("copy"); field.remove();
+                var field = document.createElement("textarea"); field.value = link; document.body.appendChild(field); field.select(); document.execCommand("copy"); field.remove();
             }
             notifyUser(isLocalPortalPreview()
                 ? "Link local copiado. Ele só funciona neste ambiente de teste."
-                : "Link do convite copiado; ele vale por 72 horas e aceita apenas o e-mail autorizado.");
+                : tenantPortalLinkKind === "portal"
+                    ? "Link do portal copiado. No celular, entre com a mesma Conta Google; não precisa reutilizar o convite."
+                    : "Link do convite copiado; ele vale por 72 horas e só pode ser ativado uma vez pelo e-mail autorizado.");
         });
         controls.whatsapp.addEventListener("click", function () {
             if (isLocalPortalPreview()) { renderTenantPortalPanel("O compartilhamento pelo WhatsApp só está disponível no endereço publicado."); return; }
-            if (!tenantPortalLastInvitationLink) { renderTenantPortalPanel("Ainda não há convite para compartilhar. Gere o convite primeiro."); return; }
-            var message = "Olá! Para acessar o Portal do Inquilino do seu contrato, abra este link e entre com o e-mail autorizado: " + tenantPortalLastInvitationLink;
+            var link = tenantPortalShareLink || tenantPortalLastInvitationLink;
+            if (!link) { renderTenantPortalPanel("Ainda não há link para compartilhar. Gere um convite primeiro."); return; }
+            var message = tenantPortalLinkKind === "portal"
+                ? "Seu acesso ao Portal do Inquilino já está ativado. Abra este link no celular e entre com a mesma Conta Google: " + link
+                : "Olá! Para ativar seu acesso ao Portal do Inquilino, abra este convite de uso único e entre com o e-mail autorizado: " + link;
             window.open("https://wa.me/?text=" + encodeURIComponent(message), "_blank", "noopener,noreferrer");
         });
         controls.preview.addEventListener("click", function () {
@@ -8504,6 +8545,8 @@ function saveExpense() {
                     workspaceId: tenantPortalWorkspaceId(), unitId: String(unit.id), contractId: String(unit.tenantPortalContractId || unit.currentContractId || "")
                 }, tenantPortalEmulatorAuth);
                 tenantPortalLastInvitationLink = "";
+                tenantPortalShareLink = "";
+                tenantPortalLinkKind = "invite";
                 await refreshTenantPortalStatus();
                 notifyUser(isLocalPortalPreview() ? "Acesso revogado no emulador local." : "Acesso revogado para este contrato.");
             } catch (error) { renderTenantPortalPanel((isLocalPortalPreview() ? "Não foi possível revogar no emulador: " : "Não foi possível revogar o acesso: ") + (error.message || error)); }

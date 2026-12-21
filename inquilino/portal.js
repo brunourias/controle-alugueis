@@ -128,6 +128,22 @@
       renderInvitationAcceptance();
     } catch (error) {
       state.busy = false;
+      if (error && error.code === "permission-denied") {
+        try {
+          const accessRows = await TenantInvitations.getTenantAccessStatus(state.db, state.user.uid, null, state.auth);
+          if (Array.isArray(accessRows) && accessRows.some(item => item.active === true && item.contractId)) {
+            state.invitationId = null;
+            state.invitation = null;
+            const url = new URL(location.href);
+            url.searchParams.delete("convite");
+            url.searchParams.delete("invite");
+            history.replaceState({}, "", url.pathname + url.search + url.hash);
+            await loadContracts();
+            toast("Seu acesso já estava ativado. O portal foi aberto neste aparelho.");
+            return;
+          }
+        } catch (_) { /* keep the generic, non-revealing invitation error below */ }
+      }
       const reason = error && error.code === "permission-denied" ? "invalid_or_email_mismatch" : (error.message || "Não foi possível validar este convite.");
       renderInvitationError(reason);
     }
@@ -136,7 +152,7 @@
   function renderInvitationError(reason) {
     const copy = {
       expired: "Este convite expirou. Peça ao proprietário para gerar um novo link.",
-      invalid_or_email_mismatch: "Não foi possível confirmar este convite para a conta conectada. Confira o e-mail autorizado ou solicite um novo link ao proprietário.",
+      invalid_or_email_mismatch: "Não foi possível confirmar este convite para a conta conectada. Confira se o e-mail autorizado é o mesmo da Conta Google. Se você já ativou o acesso em outro aparelho, não precisa usar o convite de novo: abra o portal sem o código e entre com a mesma conta. Se ainda não ativou, o convite pode ter expirado, sido revogado ou ter vindo do emulador local; peça ao proprietário um novo link publicado.",
       email_mismatch: "A conta Google usada não corresponde ao e-mail autorizado neste convite.",
       used_or_revoked: "Este convite já foi utilizado ou foi revogado.",
       invalid: "O link de convite é inválido. Confira o link ou solicite outro ao proprietário."
