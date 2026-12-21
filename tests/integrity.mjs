@@ -42,14 +42,16 @@ assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador na
 assert.match(tenantPortal, /Ajuda para instalar/, "Uma janela PWA genérica não deve ser identificada falsamente como Portal instalado");
 assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/, "O modo standalone pode pertencer a outro app e não confirma a instalação do portal");
 assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v17/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
-assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=17/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v18/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=18/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
 assert.match(index, /manifest\.json\?v=367/, "O app administrativo deve renovar a identidade PWA em cache");
 assert.match(index, /inquilino\/late-charge-calculations\.js\?v=1/, "O administrativo deve carregar a regra compartilhada de encargos");
 assert.match(serviceWorker, /inquilino\/late-charge-calculations\.js\?v=1/, "O app administrativo deve manter a regra compartilhada disponível offline");
 assert.match(tenantPortalIndex, /late-charge-calculations\.js\?v=1/, "O portal deve carregar a mesma regra de encargos do administrativo");
 assert.match(tenantServiceWorker, /late-charge-calculations\.js\?v=1/, "O portal instalado deve manter a regra compartilhada disponível offline");
 assert.match(tenantPortal, /TenantLateCharges\.refreshProjection/, "O portal deve recalcular encargos ao mostrar a projeção");
+assert.match(tenantPortal, /data-return-portal/, "O comprovante deve oferecer retorno claro ao Portal");
+assert.match(tenantPortal, /window\.addEventListener\("afterprint"/, "Após imprimir ou cancelar, o comprovante deve fechar e devolver o usuário ao Portal");
 assert.match(tenantPortal, /function scheduleChargeRefresh\(/, "A tela aberta deve atualizar os encargos após a virada do dia");
 assert.match(tenantPortal, /Em parcelas abertas, juros e multa são recalculados até hoje/, "O portal deve explicar a data usada no cálculo atualizado");
 assert.match(index, /id="accountGateProgress"[^>]*role="status"/, "A atualização deve exibir progresso enquanto a sessão do app é verificada");
