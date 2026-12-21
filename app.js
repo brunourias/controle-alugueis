@@ -6885,17 +6885,6 @@ document
 		tenantName.value = hasCurrentContract ? unit.tenantName : "";
 		tenantPhone.value = hasCurrentContract ? unit.tenantPhone : "";
 		var savedTenantEmail = hasCurrentContract ? unit.tenantEmail : "";
-		var isOwnerEmail = !!(
-			firebaseUser &&
-			firebaseUser.email &&
-			savedTenantEmail &&
-			savedTenantEmail.toLowerCase() === firebaseUser.email.toLowerCase()
-		);
-		if (isOwnerEmail) {
-			unit.tenantEmail = "";
-			savedTenantEmail = "";
-			saveState();
-		}
 		tenantEmail.value = savedTenantEmail;
 		tenantNotes.value = hasCurrentContract ? unit.tenantNotes : "";
         if (tenantPortalPixKey) tenantPortalPixKey.value = unit && unit.tenantPortalPixKey || "";

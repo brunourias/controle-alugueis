@@ -34,6 +34,7 @@ assert.match(app, /persistEnergyAllocationNow\(savedAllocation\)/, "Salvamento d
 assert.match(app, /\(!existing && !el\.dueDate\.value\)/, "Rateios antigos sem vencimento devem continuar editáveis");
 assert.match(app, /ref\.doc\(allocation\.id\)\.set\(granularClone\(allocation\)\)/, "Rateio deve ser persistido diretamente na coleção granular");
 assert.match(app, /Auth\.Persistence\.LOCAL/, "Autenticação deve persistir após atualizações");
+assert.doesNotMatch(app, /var isOwnerEmail\s*=/, "O portal não deve apagar o e-mail de teste do próprio proprietário");
 assert.match(app, /rememberPwaUpdateSession\(\)/, "Atualização deve preservar a sessão desbloqueada");
 assert.match(
     app,
