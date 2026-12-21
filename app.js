@@ -8088,11 +8088,11 @@ function saveExpense() {
             : (connected ? "Conta administrativa conectada" : "Entre na conta e selecione um empreendimento");
         controls.connect.disabled = !isLocalPortalPreview();
         controls.connect.hidden = !isLocalPortalPreview();
-        controls.enable.disabled = !connected || !readyUnit;
-        controls.invite.disabled = !connected || !readyUnit;
-        controls.copy.disabled = !tenantPortalLastInvitationLink;
-        controls.revoke.disabled = !connected || !readyUnit;
-        controls.whatsapp.disabled = isLocalPortalPreview() || !tenantPortalLastInvitationLink;
+        controls.enable.disabled = !connected;
+        controls.invite.disabled = !connected;
+        controls.copy.disabled = false;
+        controls.revoke.disabled = !connected;
+        controls.whatsapp.disabled = false;
         controls.preview.disabled = true;
         controls.noticeAdd.disabled = !connected || !readyUnit || !unit || unit.tenantPortalEnabled !== true;
         renderTenantPortalNotices(unit);
@@ -8344,9 +8344,9 @@ function saveExpense() {
                 ? "Atualizar dados do contrato"
                 : (isLocalPortalPreview() ? "Habilitar portal no emulador" : "Habilitar Portal do Inquilino");
             var unitReady = !!(unit.currentContractId && String(unit.tenantName || "").trim() && String(unit.tenantEmail || "").trim());
-            controls.enable.disabled = !unitReady;
+            controls.enable.disabled = !tenantPortalEmulatorAuth || !tenantPortalEmulatorAuth.currentUser;
             controls.enable.title = unitReady ? "" : (!unit.currentContractId ? "Salve um contrato ativo nesta unidade" : !String(unit.tenantName || "").trim() ? "Cadastre e salve o nome do inquilino" : "Cadastre e salve o e-mail autorizado do inquilino");
-            controls.invite.disabled = !result.enabled || !unitReady;
+            controls.invite.disabled = !tenantPortalEmulatorAuth || !tenantPortalEmulatorAuth.currentUser;
             controls.revoke.disabled = !result.enabled && !result.invitation;
             controls.preview.disabled = result.status !== "pending";
             controls.noticeAdd.disabled = !result.enabled;
@@ -8431,7 +8431,7 @@ function saveExpense() {
             } catch (error) { renderTenantPortalPanel((isLocalPortalPreview() ? "Não foi possível gerar convite no emulador: " : "Não foi possível gerar convite: ") + (error.message || error)); }
         });
         controls.copy.addEventListener("click", async function () {
-            if (!tenantPortalLastInvitationLink) return;
+            if (!tenantPortalLastInvitationLink) { renderTenantPortalPanel("Ainda não há link para copiar. Habilite o portal e gere um convite primeiro."); return; }
             try { await navigator.clipboard.writeText(tenantPortalLastInvitationLink); }
             catch (error) {
                 var field = document.createElement("textarea"); field.value = tenantPortalLastInvitationLink; document.body.appendChild(field); field.select(); document.execCommand("copy"); field.remove();
@@ -8441,12 +8441,13 @@ function saveExpense() {
                 : "Link do convite copiado; ele vale por 72 horas e aceita apenas o e-mail autorizado.");
         });
         controls.whatsapp.addEventListener("click", function () {
-            if (!tenantPortalLastInvitationLink || isLocalPortalPreview()) return;
+            if (isLocalPortalPreview()) { renderTenantPortalPanel("O compartilhamento pelo WhatsApp só está disponível no endereço publicado."); return; }
+            if (!tenantPortalLastInvitationLink) { renderTenantPortalPanel("Ainda não há convite para compartilhar. Gere o convite primeiro."); return; }
             var message = "Olá! Para acessar o Portal do Inquilino do seu contrato, abra este link e entre com o e-mail autorizado: " + tenantPortalLastInvitationLink;
             window.open("https://wa.me/?text=" + encodeURIComponent(message), "_blank", "noopener,noreferrer");
         });
         controls.preview.addEventListener("click", function () {
-            if (!tenantPortalLastInvitationLink) return;
+            if (!tenantPortalLastInvitationLink) { renderTenantPortalPanel("Gere um convite antes de visualizar o portal."); return; }
             window.open(tenantPortalLastInvitationLink, "_blank", "noopener,noreferrer");
         });
         controls.noticeAdd.addEventListener("click", function () {
