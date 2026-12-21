@@ -93,8 +93,8 @@
 
   function renderLogin() {
     navEl.hidden = true;
-    const inviteMessage = state.invitationId ? `<div class="inline-notice">Você recebeu um convite. Entre com o Google usando o e-mail autorizado para continuar.</div>` : "";
-    appEl.innerHTML = `<section class="auth-card"><div class="eyebrow">PORTAL DO INQUILINO</div><h1>Seu aluguel, com clareza.</h1><p class="muted">Acompanhe parcelas, pagamentos, recibos e os dados do seu contrato em um só lugar.</p>${inviteMessage}<button class="primary wide" type="button" data-action="google-login" ${state.busy ? "disabled" : ""}>${state.busy ? "Conectando…" : "Entrar com Google"}</button><p class="small muted center">O acesso só é liberado para o e-mail vinculado ao convite do proprietário.</p></section>`;
+    const inviteMessage = state.invitationId ? `<div class="inline-notice">Você recebeu um convite. Entre com uma Conta Google usando exatamente o e-mail autorizado.</div>` : "";
+    appEl.innerHTML = `<section class="auth-card"><div class="eyebrow">PORTAL DO INQUILINO</div><h1>Seu aluguel, com clareza.</h1><p class="muted">Acompanhe parcelas, pagamentos, recibos e os dados do seu contrato em um só lugar.</p>${inviteMessage}<button class="primary wide" type="button" data-action="google-login" ${state.busy ? "disabled" : ""}>${state.busy ? "Conectando…" : "Entrar com Conta Google"}</button><p class="small muted center">Pode ser Gmail, Hotmail ou Outlook, desde que esse endereço esteja cadastrado em uma Conta Google. O e-mail deve ser o mesmo do convite.</p></section>`;
   }
 
   async function signInGoogle() {
