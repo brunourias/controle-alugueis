@@ -6,12 +6,14 @@
   const toastEl = document.querySelector("#toast");
   const installButton = document.querySelector("#installButton");
   const installHelp = document.querySelector("#installHelp");
+  const homeButton = document.querySelector("#homeButton");
   const tabs = [
     ["inicio", "⌂", "Início"], ["parcelas", "▤", "Parcelas"], ["rateios", "⚡", "Água/luz"],
     ["avisos", "✉", "Avisos"], ["recibos", "▧", "Recibos"], ["contrato", "▣", "Contrato"], ["pix", "◇", "PIX"]
   ];
   const state = { app: null, auth: null, db: null, user: null, invitationId: null, invitation: null,
-    contracts: [], views: new Map(), requests: new Map(), selectedContractId: null, unsubscribe: null, viewUnsubscribes: [], tab: "inicio", busy: false };
+    contracts: [], views: new Map(), requests: new Map(), selectedContractId: null, unsubscribe: null, viewUnsubscribes: [], tab: "inicio", busy: false,
+    showOpeningPaymentNotice: true };
   let installPrompt = null;
   let chargeRefreshTimer = null;
 
@@ -337,7 +339,27 @@
     const noticeCount = paymentAlerts(view).length + (Array.isArray(view.notices) ? view.notices.filter(item => item && item.active !== false).length : 0);
     navEl.innerHTML = tabs.map(([id, icon, label]) => `<button type="button" data-tab="${id}" ${id === tab ? 'aria-current="page"' : ""}><span aria-hidden="true">${icon}</span>${label}${id === "avisos" && noticeCount ? `<b class="nav-alert-count" aria-label="${noticeCount} avisos disponíveis">${noticeCount > 99 ? "99+" : noticeCount}</b>` : ""}</button>`).join("");
     const panels = { inicio: renderHome(view), parcelas: renderInstallments(view), rateios: renderUtilities(view), avisos: renderNotices(view), recibos: renderReceipts(view), contrato: renderContract(view), pix: renderPix(view) };
-    appEl.innerHTML = `${contractPicker()}${panels[tab] || panels.inicio}<div class="account-footer"><span>${escapeHtml(state.user.email)}</span><button class="text-button" type="button" data-action="logout">Sair</button></div>`;
+    const openingNotice = state.showOpeningPaymentNotice ? renderOpeningPaymentNotice(view) : "";
+    state.showOpeningPaymentNotice = false;
+    appEl.innerHTML = `${openingNotice}${contractPicker()}${panels[tab] || panels.inicio}<div class="account-footer"><span>${escapeHtml(state.user.email)}</span><button class="text-button" type="button" data-action="logout">Sair</button></div>`;
+  }
+
+  function renderOpeningPaymentNotice(view) {
+    const summary = TenantPaymentAlerts.openingSummary(view);
+    if (summary.kind === "clear") {
+      return `<section class="payment-opening-notice is-clear" role="status"><span class="payment-opening-icon" aria-hidden="true">✓</span><div><div class="eyebrow">RESUMO DO PAGAMENTO</div><strong>Você está em dia</strong><p>Não há parcelas vencidas ou com vencimento nos próximos 5 dias.</p></div><button class="payment-opening-dismiss" type="button" data-action="dismiss-payment-opening" aria-label="Fechar aviso">×</button></section>`;
+    }
+    const item = summary.item;
+    const title = summary.kind === "late"
+      ? (summary.lateCount === 1 ? "Você tem uma parcela em atraso" : `Você tem ${summary.lateCount} parcelas em atraso`)
+      : summary.kind === "today"
+        ? (summary.todayCount === 1 ? "Sua parcela vence hoje" : `${summary.todayCount} parcelas vencem hoje`)
+        : `Sua parcela vence em ${summary.days} ${summary.days === 1 ? "dia" : "dias"}`;
+    const dateLine = summary.kind === "late"
+      ? `Venceu em ${date(item.dueDate)} · ${Math.abs(summary.days)} ${Math.abs(summary.days) === 1 ? "dia de atraso" : "dias de atraso"}`
+      : summary.kind === "today" ? `Vencimento hoje · ${monthName(item.period)}` : `Vencimento em ${date(item.dueDate)} · ${monthName(item.period)}`;
+    const extra = summary.count > 1 ? ` Há mais ${summary.count - 1} ${summary.count - 1 === 1 ? "parcela" : "parcelas"} na janela de atenção.` : "";
+    return `<section class="payment-opening-notice is-${summary.kind}" role="alert"><span class="payment-opening-icon" aria-hidden="true">${summary.kind === "late" ? "!" : "⌛"}</span><div class="payment-opening-copy"><div class="eyebrow">AVISO DE PAGAMENTO</div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(dateLine)}. Saldo publicado: <b>${money(summary.amount)}</b>.${escapeHtml(extra)}</p><button class="secondary" type="button" data-open-tab="parcelas">Ver parcelas</button></div><button class="payment-opening-dismiss" type="button" data-action="dismiss-payment-opening" aria-label="Fechar aviso">×</button></section>`;
   }
 
   function scheduleChargeRefresh() {
@@ -352,20 +374,25 @@
 
   function renderHome(view) {
     const installments = sortedInstallments(view);
-    const current = installments.find(item => item.period === new Date().toISOString().slice(0, 7)) || installments.find(item => Number(item.balance) > 0) || installments[0];
+    const now = new Date();
+    const currentPeriod = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const paymentSummary = TenantPaymentAlerts.openingSummary(view);
+    const current = paymentSummary.item || installments.find(item => item.period === currentPeriod) || installments.find(item => Number(item.balance) > 0) || installments[0];
     const alerts = paymentAlerts(view);
     const overdue = alerts.filter(item => item.kind === "late").length;
     const property = [view.propertyName, view.unitName].filter(Boolean).join(" · ");
-    const alertPreview = alerts.length ? `<section class="payment-alert-preview ${alerts[0].kind === "late" ? "is-late" : ""}"><div><strong>${alerts.length === 1 ? "Você tem 1 aviso de pagamento" : `Você tem ${alerts.length} avisos de pagamento`}</strong><span>${escapeHtml(alerts[0].title)} · ${escapeHtml(alerts[0].detail)}</span></div><button type="button" class="secondary" data-open-tab="avisos">Ver avisos</button></section>` : "";
-    return `<div class="eyebrow">SEU CONTRATO</div><h1>Olá, ${escapeHtml((view.tenantName || state.user.displayName || "").split(" ")[0] || "bem-vindo")}</h1><p class="muted">${escapeHtml(property || "Contrato autorizado")}</p><section class="hero-card"><div class="hero-top"><span>ALUGUEL MENSAL</span><span class="hero-icon">⌂</span></div><strong>${money(view.rent)}</strong><p>Vencimento no dia ${escapeHtml(view.dueDay || "—")}</p></section><div class="metric-grid"><article class="metric"><span>Parcelas em aberto</span><strong>${installments.filter(item => Number(item.balance) > 0).length}</strong></article><article class="metric ${overdue ? "metric-alert" : ""}"><span>Em atraso</span><strong>${overdue}</strong></article></div>${alertPreview}${current ? `<h2>${Number(current.balance) > 0 ? "Próxima parcela" : "Última parcela"}</h2>${installmentCard(current, true)}` : `<section class="empty-card">Ainda não há parcelas publicadas neste contrato.</section>`}<div class="privacy-note">Os dados desta tela são uma projeção limitada ao seu contrato. O cadastro administrativo completo não é compartilhado.</div>`;
+    const priorityLabel = paymentSummary.kind === "late" ? "Parcela em atraso" : paymentSummary.kind === "today" ? "Parcela que vence hoje" : paymentSummary.kind === "upcoming" ? "Próxima parcela" : Number(current && current.balance) > 0 ? "Parcela do mês" : "Última parcela";
+    return `<div class="eyebrow">SEU CONTRATO</div><h1>Olá, ${escapeHtml((view.tenantName || state.user.displayName || "").split(" ")[0] || "bem-vindo")}</h1><p class="muted">${escapeHtml(property || "Contrato autorizado")}</p>${current ? `<h2 class="priority-installment-heading">${priorityLabel}</h2>${installmentCard(current, true, paymentSummary.kind)}` : `<section class="empty-card">Ainda não há parcelas publicadas neste contrato.</section>`}<section class="hero-card"><div class="hero-top"><span>ALUGUEL MENSAL</span><span class="hero-icon">⌂</span></div><strong>${money(view.rent)}</strong><p>Vencimento no dia ${escapeHtml(view.dueDay || "—")}</p></section><div class="metric-grid"><article class="metric"><span>Parcelas em aberto</span><strong>${installments.filter(item => Number(item.balance) > 0).length}</strong></article><article class="metric ${overdue ? "metric-alert" : ""}"><span>Em atraso</span><strong>${overdue}</strong></article></div><div class="privacy-note">Os dados desta tela são uma projeção limitada ao seu contrato. O cadastro administrativo completo não é compartilhado.</div>`;
   }
 
-  function installmentCard(item, compact) {
-    const label = item.status || (Number(item.balance) > 0 ? "Pendente" : "Pago");
+  function installmentCard(item, compact, priorityKind) {
+    const priorityDays = priorityKind && priorityKind !== "clear" ? TenantPaymentAlerts.daysUntilDue(item.dueDate) : null;
+    const priorityStatus = priorityKind === "late" ? "Em atraso" : priorityKind === "today" ? "Vence hoje" : priorityKind === "upcoming" && priorityDays !== null ? `Vence em ${priorityDays} ${priorityDays === 1 ? "dia" : "dias"}` : "";
+    const label = priorityStatus || item.status || (Number(item.balance) > 0 ? "Pendente" : "Pago");
     const payments = Array.isArray(item.payments) ? item.payments : [];
     const review = item.needsReview === true;
     const detail = Number(item.balance) > 0 ? `<div class="money-line"><span>Saldo calculado</span><strong>${money(item.totalDue == null ? item.balance : item.totalDue)}</strong></div>` : Number(item.received) > 0 ? `<div class="money-line"><span>Recebido</span><strong>${money(item.received)}</strong></div>` : Number(item.discounted) > 0 ? `<div class="money-line"><span>Situação</span><strong>Quitada com desconto</strong></div>` : `<div class="money-line"><span>Situação</span><strong>${/pago/i.test(label) ? "Pago · valor não detalhado" : escapeHtml(label)}</strong></div>`;
-    return `<article class="installment-card ${compact ? "compact" : ""}"><div class="installment-head"><div><strong>${escapeHtml(monthName(item.period))}</strong><small>Vencimento ${date(item.dueDate)}</small></div><span class="status-badge ${review ? "pending" : statusTone(label)}">${review ? "Conferir" : escapeHtml(label)}</span></div>${review ? `<p class="inline-notice small">Este período precisa de conferência pelo proprietário; os valores foram ocultados para evitar um saldo incorreto.</p>` : `<div class="money-line"><span>Aluguel</span><strong>${money(item.amount)}</strong></div>${Number(item.balance) > 0 && Number(item.received) > 0 ? `<div class="money-line"><span>Já recebido</span><strong>${money(item.received)}</strong></div>` : ""}${Number(item.discounted) > 0 ? `<div class="money-line"><span>Desconto concedido</span><strong>−${money(item.discounted)}</strong></div>` : ""}${Number(item.fine) > 0 ? `<div class="money-line charge"><span>Multa</span><strong>${money(item.fine)}</strong></div>` : ""}${Number(item.interest) > 0 ? `<div class="money-line charge"><span>Juros</span><strong>${money(item.interest)}</strong></div>` : ""}${detail}${payments.length ? `<small class="payment-count">${payments.length} ${payments.length === 1 ? "lançamento" : "lançamentos"} de pagamento</small>` : ""}`}</article>`;
+    return `<article class="installment-card ${compact ? "compact" : ""} ${priorityKind && priorityKind !== "clear" ? `payment-priority is-${priorityKind}` : ""}"><div class="installment-head"><div><strong>${escapeHtml(monthName(item.period))}</strong><small>Vencimento ${date(item.dueDate)}</small></div><span class="status-badge ${review ? "pending" : statusTone(label)}">${review ? "Conferir" : escapeHtml(label)}</span></div>${review ? `<p class="inline-notice small">Este período precisa de conferência pelo proprietário; os valores foram ocultados para evitar um saldo incorreto.</p>` : `<div class="money-line"><span>Aluguel</span><strong>${money(item.amount)}</strong></div>${Number(item.balance) > 0 && Number(item.received) > 0 ? `<div class="money-line"><span>Já recebido</span><strong>${money(item.received)}</strong></div>` : ""}${Number(item.discounted) > 0 ? `<div class="money-line"><span>Desconto concedido</span><strong>−${money(item.discounted)}</strong></div>` : ""}${Number(item.fine) > 0 ? `<div class="money-line charge"><span>Multa</span><strong>${money(item.fine)}</strong></div>` : ""}${Number(item.interest) > 0 ? `<div class="money-line charge"><span>Juros</span><strong>${money(item.interest)}</strong></div>` : ""}${detail}${payments.length ? `<small class="payment-count">${payments.length} ${payments.length === 1 ? "lançamento" : "lançamentos"} de pagamento</small>` : ""}`}</article>`;
   }
 
   function renderInstallments(view) {
@@ -474,6 +501,10 @@
     const button = event.target.closest("[data-action]");
     if (!button) return;
     const action = button.dataset.action;
+    if (action === "dismiss-payment-opening") {
+      button.closest(".payment-opening-notice")?.remove();
+      return;
+    }
     if (action === "google-login") return signInGoogle();
     if (action === "accept-invite") return acceptInvitation();
     if (action === "logout") return logout();
@@ -491,6 +522,10 @@
   navEl.addEventListener("click", event => {
     const button = event.target.closest("[data-tab]");
     if (button) renderPortal(button.dataset.tab);
+  });
+  homeButton.addEventListener("click", () => {
+    if (state.user && currentView()) renderPortal("inicio");
+    else if (state.user) toast("A página inicial ficará disponível quando o contrato carregar.");
   });
   appEl.addEventListener("change", event => {
     if (event.target.id !== "contractSelect") return;
@@ -539,7 +574,10 @@
   installHelp.addEventListener("click", event => { if (event.target.closest("[data-install-close]")) closeInstallHelp(); });
   window.addEventListener("keydown", event => { if (event.key === "Escape" && !installHelp.hidden) closeInstallHelp(); });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && state.user && currentView()) renderPortal(state.tab);
+    if (!document.hidden && state.user && currentView()) {
+      state.showOpeningPaymentNotice = true;
+      renderPortal(state.tab);
+    }
   });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
   scheduleChargeRefresh();

@@ -42,8 +42,8 @@ assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador na
 assert.match(tenantPortal, /Ajuda para instalar/, "Uma janela PWA genérica não deve ser identificada falsamente como Portal instalado");
 assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/, "O modo standalone pode pertencer a outro app e não confirma a instalação do portal");
 assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v19/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
-assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=19/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v20/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=20/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
 assert.match(index, /manifest\.json\?v=368/, "O app administrativo deve renovar a identidade PWA em cache");
 assert.match(index, /tenant-invitations\.js\?v=20261223-1/, "O administrativo deve carregar a projeção de portal atualizada");
 assert.match(serviceWorker, /tenant-invitations\.js\?v=20261223-1/, "O cache administrativo deve incluir a projeção atualizada");
@@ -72,7 +72,14 @@ assert.equal(tenantManifest.short_name, "Portal Inquilino", "Nome curto do porta
 assert.match(tenantPortalIndex, /payment-alerts\.js/, "A lógica de alertas deve carregar no portal");
 assert.match(tenantServiceWorker, /payment-alerts\.js/, "A lógica de alertas deve funcionar após instalar o portal");
 assert.match(tenantPaymentAlerts, /function daysUntilDue[\s\S]{0,850}function list\(/, "Portal deve calcular alertas por data civil e saldo em aberto");
-assert.match(tenantPortal, /data-open-tab="avisos"/, "Dashboard deve oferecer acesso direto aos alertas");
+assert.match(tenantPortal, /\["avisos", "✉", "Avisos"\]/, "A navegação do Portal deve manter a área de avisos acessível");
+assert.match(tenantPortal, /data-open-tab="parcelas"/, "O resumo inicial deve oferecer atalho para conferir as parcelas");
+assert.match(tenantPortalIndex, /id="homeButton"/, "O ícone de casinha deve ser um controle de início do portal");
+assert.match(tenantPortal, /homeButton\.addEventListener\("click"[\s\S]{0,150}renderPortal\("inicio"\)/, "A casinha deve navegar para a página inicial");
+assert.match(tenantPortal, /showOpeningPaymentNotice = true;\s*renderPortal\(state\.tab\)/, "O aviso de pagamento deve reaparecer ao retornar ao portal");
+assert.match(tenantPortal, /function renderOpeningPaymentNotice\(/, "A abertura do portal deve exibir resumo do vencimento");
+assert.match(tenantPortal, /priorityKind === "late" \? "Em atraso"/, "A parcela destacada deve identificar como atrasada mesmo se o status armazenado estiver desatualizado");
+assert.match(tenantPortalStyles, /\.payment-opening-notice\{/, "O aviso de parcela vencida deve receber destaque visual próprio");
 assert.match(tenantPortal, /Mensagem do proprietário/, "Portal deve exibir comunicados enviados pelo proprietário");
 assert.match(tenantPortal, /Saldo publicado:/, "Alertas financeiros devem mostrar o saldo projetado publicado");
 assert.match(tenantPortal, /recordTenantPortalAccess/, "Cada sessão autorizada deve registrar uso no contrato ativo");

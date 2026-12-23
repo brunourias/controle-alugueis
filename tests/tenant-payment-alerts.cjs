@@ -22,6 +22,20 @@ const result = alerts.list({ installments: [
 
 assert.deepEqual(result.map(row => row.days), [-2, 0, 5], 'Inclui vencidas, vencendo hoje e próximos cinco dias; omite fora da janela e registros inválidos/quitados/em revisão');
 assert.deepEqual(result.map(row => row.kind), ['late', 'today', 'upcoming']);
+const summary = alerts.openingSummary({ installments: [
+  { period: '2026-06', dueDate: dateAfter(-2), balance: 100 },
+  { period: '2026-06', dueDate: dateAfter(0), balance: 60 },
+  { period: '2026-06', dueDate: dateAfter(3), balance: 80 }
+] }, today);
+assert.equal(summary.kind, 'late', 'A mensagem inicial deve priorizar parcela vencida');
+assert.equal(summary.days, -2);
+assert.equal(summary.amount, 100);
+assert.equal(summary.lateCount, 1);
+assert.equal(summary.todayCount, 1);
+assert.equal(summary.count, 3);
+assert.equal(alerts.openingSummary({ installments: [{ dueDate: dateAfter(0), balance: 60 }] }, today).kind, 'today', 'Sem atraso, deve priorizar vencimento de hoje');
+assert.equal(alerts.openingSummary({ installments: [{ dueDate: dateAfter(2), balance: 60 }] }, today).kind, 'upcoming', 'Deve avisar sobre vencimento próximo');
+assert.equal(alerts.openingSummary({ installments: [{ dueDate: dateAfter(0), balance: 0 }] }, today).kind, 'clear', 'Parcela quitada não deve gerar alerta de atraso');
 assert.equal(alerts.daysUntilDue(dateAfter(1), today), 1, 'Diferença de vencimento deve usar dias civis e evitar erro de fuso/DST');
 assert.equal(alerts.daysUntilDue('2026-02-30', today), null, 'Data impossível não deve gerar aviso');
 console.log('PASS: alertas de parcela, janela de cinco dias, pagamento quitado, revisão e datas inválidas.');

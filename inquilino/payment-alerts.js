@@ -23,7 +23,21 @@
       .map(row => ({ ...row, kind: row.days < 0 ? "late" : row.days === 0 ? "today" : "upcoming" }));
   }
 
-  const api = Object.freeze({ daysUntilDue, list });
+  function openingSummary(view, now) {
+    const alerts = list(view, now);
+    if (!alerts.length) return { kind: "clear", item: null, days: null, count: 0, lateCount: 0, todayCount: 0 };
+    const late = alerts.filter(row => row.kind === "late");
+    const dueToday = alerts.filter(row => row.kind === "today");
+    const kind = late.length ? "late" : dueToday.length ? "today" : "upcoming";
+    const item = (kind === "late" ? late[0] : kind === "today" ? dueToday[0] : alerts[0]);
+    return {
+      kind, item: item.item, days: item.days, count: alerts.length,
+      lateCount: late.length, todayCount: dueToday.length,
+      amount: Number(item.item.totalDue) > 0 ? Number(item.item.totalDue) : item.balance
+    };
+  }
+
+  const api = Object.freeze({ daysUntilDue, list, openingSummary });
   root.TenantPaymentAlerts = api;
   if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof globalThis === "object" ? globalThis : this);

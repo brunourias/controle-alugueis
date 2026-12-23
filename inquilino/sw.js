@@ -1,6 +1,6 @@
 "use strict";
-const CACHE = "meu-aluguel-tenant-v19";
-const FILES = ["./", "./index.html", "./portal.js", "./payment-alerts.js", "./tenant-invitations.js?v=19", "./late-charge-calculations.js?v=2", "./portal.css", "./manifest.webmanifest?v=19", "./192.png", "./512.png"];
+const CACHE = "meu-aluguel-tenant-v20";
+const FILES = ["./", "./index.html", "./portal.js", "./payment-alerts.js", "./tenant-invitations.js?v=19", "./late-charge-calculations.js?v=2", "./portal.css", "./manifest.webmanifest?v=20", "./192.png", "./512.png"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES))));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => (key.startsWith("meu-aluguel-demo-v") || key.startsWith("meu-aluguel-tenant-v")) && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {
