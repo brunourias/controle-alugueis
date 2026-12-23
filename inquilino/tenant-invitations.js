@@ -109,10 +109,12 @@
       amount: projectionAmount(item.amount), status: String(item.status || 'indisponível').slice(0, 30),
       needsReview: item.needsReview === true,
       daysLate: Math.max(0, Number(item.daysLate) || 0), received: projectionAmount(item.received),
+      discounted: projectionAmount(item.discounted),
       balance: projectionAmount(item.balance), fine: projectionAmount(item.fine), interest: projectionAmount(item.interest),
       totalDue: projectionAmount(item.totalDue), paidAt: String(item.paidAt || '').slice(0, 40),
       payments: Array.isArray(item.payments) ? item.payments.slice(0, 12).map(payment => ({
         paidAt: String(payment.paidAt || '').slice(0, 40), principal: finiteAmount(payment.principal),
+        discount: finiteAmount(payment.discount),
         fine: finiteAmount(payment.fine), interest: finiteAmount(payment.interest), total: finiteAmount(payment.total),
         fineWaived: payment.fineWaived === true, interestWaived: payment.interestWaived === true
       })) : []
@@ -314,34 +316,44 @@
     if (!unit.exists) return { enabled: false, status: 'not_found', invitation: null };
     const unitData = unit.data();
     if (!invitations.length) return { enabled: unitData.tenantPortalEnabled === true, status: unitData.tenantPortalEnabled ? 'enabled' : 'disabled', invitation: null };
-    const invitation = invitations[0];
+    const invitation = { ...invitations[0] };
     if (invitation.status === 'pending' && invitation.expiresAt && invitation.expiresAt.toMillis() <= Date.now()) invitation.status = 'expired';
-    let registered = false;
+    // Reissuing a link revokes the previous invitation. Keep showing that
+    // contract's usage history only when the authorized e-mail and contract
+    // are unchanged; never attribute a former tenant's sessions to a new one.
+    const cleanAuthorizedEmail = cleanEmail(invitation.email || unitData.tenantEmail);
+    const usageInvitation = invitations.find(item => item.tenantUid && item.contractId === invitation.contractId &&
+      cleanEmail(item.email) === cleanAuthorizedEmail) || null;
+    let everRegistered = !!usageInvitation;
+    let accessActive = false;
     let lastAccessAt = null;
     let accessesLast30Days = 0;
+    let activeDaysLast30Days = 0;
     let accessCountCapped = false;
-    if (invitation.status === 'accepted' && invitation.tenantUid && invitation.contractId) {
-      const viewSnapshot = await db.collection('tenantViews').doc(String(invitation.contractId)).get();
-      registered = unitData.tenantPortalEnabled === true &&
-        String(unitData.tenantPortalContractId || '') === String(invitation.contractId) &&
-        String(unitData.currentContractId || '') === String(invitation.contractId) &&
+    if (usageInvitation && usageInvitation.contractId) {
+      const viewSnapshot = await db.collection('tenantViews').doc(String(usageInvitation.contractId)).get();
+      accessActive = usageInvitation.status === 'accepted' && unitData.tenantPortalEnabled === true &&
+        String(unitData.tenantPortalContractId || '') === String(usageInvitation.contractId) &&
+        String(unitData.currentContractId || '') === String(usageInvitation.contractId) &&
         viewSnapshot.exists && viewSnapshot.data().enabled === true &&
-        viewSnapshot.data().tenantUid === invitation.tenantUid &&
-        String(viewSnapshot.data().unitId) === String(invitation.unitId) &&
-        String(viewSnapshot.data().workspaceId) === String(invitation.workspaceId);
-      if (registered) {
-        const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
-        const events = await db.collection('tenantUsage').doc(String(invitation.contractId))
-          .collection('users').doc(String(invitation.tenantUid)).collection('events')
-          .orderBy('accessedAt', 'desc').limit(100).get();
-        const rows = events.docs.map(snapshot => snapshot.data());
-        lastAccessAt = rows.length ? rows[0].accessedAt || null : null;
-        accessesLast30Days = rows.filter(row => row.accessedAt && row.accessedAt.toMillis && row.accessedAt.toMillis() >= since).length;
-        accessCountCapped = rows.length === 100 && accessesLast30Days === 100;
-      }
+        viewSnapshot.data().tenantUid === usageInvitation.tenantUid &&
+        String(viewSnapshot.data().unitId) === String(usageInvitation.unitId) &&
+        String(viewSnapshot.data().workspaceId) === String(usageInvitation.workspaceId);
+      everRegistered = true;
+      const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const events = await db.collection('tenantUsage').doc(String(usageInvitation.contractId))
+        .collection('users').doc(String(usageInvitation.tenantUid)).collection('events')
+        .orderBy('accessedAt', 'desc').limit(100).get();
+      const rows = events.docs.map(snapshot => snapshot.data());
+      lastAccessAt = rows.length ? rows[0].accessedAt || null : null;
+      const recentRows = rows.filter(row => row.accessedAt && row.accessedAt.toMillis && row.accessedAt.toMillis() >= since);
+      accessesLast30Days = recentRows.length;
+      activeDaysLast30Days = new Set(recentRows.map(row => row.accessedAt.toDate().toLocaleDateString('pt-BR'))).size;
+      accessCountCapped = rows.length === 100 && accessesLast30Days === 100;
     }
     return { enabled: unitData.tenantPortalEnabled === true, status: invitation.status, invitation,
-      registered, lastAccessAt, accessesLast30Days, accessCountCapped };
+      registered: accessActive, everRegistered, accessActive, lastAccessAt, accessesLast30Days, sessionsLast30Days: accessesLast30Days,
+      activeDaysLast30Days, accessCountCapped };
   }
 
   async function getTenantContractView(db, contractId, auth) {

@@ -11,9 +11,10 @@ const TenantLateCharges = require('../inquilino/late-charge-calculations.js');
 const source = fs.readFileSync('app.js', 'utf8');
 function extractFunction(name, nextName) {
   const start = source.indexOf(`function ${name}(`);
-  const end = source.indexOf(`\n    function ${nextName}`, start);
+  const end = source.indexOf(`function ${nextName}(`, start);
   assert.ok(start >= 0 && end > start, `source function ${name} must exist`);
-  return source.slice(start, end).trim();
+  // Keep the wrapper's closing parenthesis off a trailing line comment.
+  return source.slice(start, end).trim() + '\n';
 }
 
 const context = {
@@ -73,12 +74,13 @@ const partial = buildProjection(baseUnit({
   late: { fineAmount: 50, interestAmount: 75 },
   paymentHistory: { '2026-10': { partialPayments: [{
     contractId: 'contract-current', paidAt: '2026-10-20T12:00:00.000Z', rentAmount: 500,
-    fineAmount: 25, interestAmount: 10, totalAmount: 535
+    discountAmount: 100, fineAmount: 25, interestAmount: 10, totalAmount: 535
   }] } }
 })).installments[0];
 assert.equal(partial.status, 'parcial-atrasado');
 assert.equal(partial.amount, 1600);
 assert.equal(partial.received, 535, 'baixa parcial deve usar o total realmente recebido');
+assert.equal(partial.discounted, 100, 'a projeção deve publicar desconto separado do dinheiro recebido');
 assert.equal(partial.balance, 1125, 'saldo deve vir do cálculo administrativo de principal mais encargos');
 assert.equal(partial.fine, 50);
 assert.equal(partial.interest, 75);
@@ -107,7 +109,10 @@ const agreementContext = {
   dueDateFor: () => new Date(2099, 9, 10)
 };
 agreementContext.paymentPrincipalReceived = vm.runInNewContext(
-  `(${extractFunction('paymentPrincipalReceived', 'partialPaymentInfo')})`, agreementContext
+  `(${extractFunction('paymentPrincipalReceived', 'paymentPrincipalDiscounted')})`, agreementContext
+);
+agreementContext.paymentPrincipalDiscounted = vm.runInNewContext(
+  `(${extractFunction('paymentPrincipalDiscounted', 'partialPaymentInfo')})`, agreementContext
 );
 const dueDateStart = source.indexOf('function dueDateForCollection(');
 const dueDateEnd = source.indexOf('var DUE_SOON_DAYS', dueDateStart);
@@ -139,7 +144,50 @@ const portalBreakdown = TenantLateCharges.calculate({
 assert.equal(adminBreakdown.days, 5, 'encargos devem iniciar na data acordada, sem recursão');
 assert.equal(adminBreakdown.totalAmount, portalBreakdown.totalAmount, 'administrativo e portal devem usar o mesmo resultado para a mesma parcela');
 
+// Historical arrears are also routed through the shared helper. This guards
+// the dashboard's overdue snapshot against drifting from the portal when a
+// contract has multiple partial payments.
+const historicalContext = {
+  selectedYear: 2025,
+  state: { settings: { finePercent: 10, dailyInterestPercent: 1 } },
+  window: { TenantLateCharges },
+  isValidStartYm: value => typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value),
+  isValidDateValue: value => /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')),
+  contractMonthValue: value => value ? String(value).slice(0, 7) : '',
+  rentForMonth: () => 1000,
+  getPaymentRecord: (unit, year, month) => (unit.paymentHistory || {})[`${year}-${String(month + 1).padStart(2, '0')}`] || null,
+  paymentPrincipalReceived: payment => (payment.partialPayments || []).reduce((sum, entry) => sum + Math.max(0, Number(entry.rentAmount) || 0), 0),
+  paymentPrincipalDiscounted: payment => (payment.partialPayments || []).reduce((sum, entry) => sum + Math.max(0, Number(entry.discountAmount) || 0), 0),
+  partialPaymentInfo: () => null
+};
+historicalContext.lateRentForRecord = vm.runInNewContext(
+  `(${extractFunction('lateRentForRecord', 'lateUpdatedTotalForRecord')})`, historicalContext
+);
+historicalContext.lateUpdatedTotalForRecord = vm.runInNewContext(
+  `(${extractFunction('lateUpdatedTotalForRecord', 'openLateSnapshotMetrics')})`, historicalContext
+);
+const historicalUnit = {
+  id: 'unit-historical', rent: 1000, dueDay: 10,
+  contractHistory: [{ startYm: '2026-10', endYm: '2026-10', rent: 1000, dueDay: 10 }],
+  paymentHistory: { '2026-10': { partialPayments: [
+    { paidAt: '2026-10-12T12:00:00.000Z', rentAmount: 400, discountAmount: 100, fineAmount: 0, interestAmount: 0 },
+    { paidAt: '2026-10-14T12:00:00.000Z', rentAmount: 200, fineAmount: 0, interestAmount: 0 }
+  ] } }
+};
+const historicalAdminTotal = historicalContext.lateUpdatedTotalForRecord(historicalUnit, '2026-10', 2026, 9);
+const historicalPortalTotal = TenantLateCharges.calculate({
+  dueDate: '2026-10-10', calculationDate: new Date(), principalAmount: 1000,
+  payments: historicalUnit.paymentHistory['2026-10'].partialPayments.map(entry => ({
+    paidAt: entry.paidAt, principal: entry.rentAmount, discount: entry.discountAmount,
+    fine: entry.fineAmount, interest: entry.interestAmount
+  })),
+  finePercent: 10, dailyInterestPercent: 1
+});
+assert.equal(historicalAdminTotal, historicalPortalTotal.totalAmount,
+  'inadimplência histórica do administrativo e Portal devem fechar com pagamentos parciais múltiplos');
+
 console.log('PASS: projeção usa aluguel reajustado e preserva total, multa e juros registrados.');
 console.log('PASS: baixa parcial preserva cada pagamento e o saldo com encargos calculado pelo administrativo.');
 console.log('PASS: competências com vínculo de contrato ambíguo ocultam os valores e pedem conferência.');
 console.log('PASS: saldo parcial usa o vencimento acordado sem recursão e calcula encargos a partir dele.');
+console.log('PASS: inadimplência histórica com baixas parciais usa o mesmo cálculo do Portal.');

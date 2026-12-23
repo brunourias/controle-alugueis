@@ -185,6 +185,9 @@ async function main() {
   await assertFails(setDoc(doc(joao, `tenantUsage/${contractId}/users/tenant-joao/events/session-after-revoke`), {
     uid: 'tenant-joao', contractId, accessedAt: serverTimestamp()
   }), 'revogação bloqueia novos registros de uso');
+  const retainedOwnerUsage = await assertSucceeds(getDocs(collection(owner,
+    `tenantUsage/${contractId}/users/tenant-joao/events`)), 'proprietário preserva consulta ao histórico após revogar o acesso');
+  assert.equal(retainedOwnerUsage.size, 1, 'revogar deve bloquear o portal sem apagar eventos anteriores');
 
   const replacementInvitationId = 'b'.repeat(64);
   await assertSucceeds(setDoc(doc(owner, `tenantInvitations/${replacementInvitationId}`), {

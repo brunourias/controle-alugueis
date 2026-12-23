@@ -106,12 +106,18 @@ async function main() {
   await service.connectDemoOwner(app);
   status = await service.getTenantPortalStatus(db, { workspaceId: unit.workspaceId, unitId }, auth);
   assert.equal(status.registered, true);
+  assert.equal(status.accessActive, true);
   assert.equal(status.accessesLast30Days, 1);
+  assert.equal(status.sessionsLast30Days, 1);
+  assert.equal(status.activeDaysLast30Days, 1);
   assert.ok(status.lastAccessAt && status.lastAccessAt.toMillis() <= Date.now());
   unit.tenantPortalEnabled = true;
   unit.tenantPortalContractId = contractId;
   unit.projection = {
-    propertyName: 'Residencial Boa Vista', rent: 1725, dueDay: 10, installments: [],
+    propertyName: 'Residencial Boa Vista', rent: 1725, dueDay: 10, installments: [{
+      period: '2026-11', amount: 1500, status: 'parcial', received: 700, discounted: 200,
+      balance: 600, payments: [{ paidAt: '2026-11-20', principal: 700, discount: 200, fine: 0, interest: 0, total: 700 }]
+    }],
     utilities: [{ kind: 'energia', period: '2026-11', usage: 42.5, unitLabel: 'kWh', amount: 67.3, dueDate: '2026-12-10', paid: false }],
     notices: [{ id: 'notice-test', title: 'Manutenção', message: 'Portão em manutenção no sábado.', createdAt: '2026-12-20T12:00:00.000Z', active: true }],
     pix: { key: 'bruno@example.com', label: 'Chave PIX do proprietário' }
@@ -123,6 +129,8 @@ async function main() {
   const syncedProjection = await service.getTenantContractView(db, contractId, auth);
   assert.equal(syncedProjection.rent, 1725);
   assert.equal(syncedProjection.pix.key, 'bruno@example.com');
+  assert.equal(syncedProjection.installments[0].discounted, 200);
+  assert.equal(syncedProjection.installments[0].payments[0].discount, 200);
   assert.equal(syncedProjection.utilities[0].kind, 'energia');
   assert.equal(syncedProjection.utilities[0].amount, 67.3);
   assert.equal(syncedProjection.notices[0].title, 'Manutenção');
@@ -138,6 +146,12 @@ async function main() {
   await auth.signOut();
   await service.connectDemoOwner(app);
   await service.revokeTenantPortal(db, { workspaceId: unit.workspaceId, unitId, contractId }, auth);
+  status = await service.getTenantPortalStatus(db, { workspaceId: unit.workspaceId, unitId }, auth);
+  assert.equal(status.status, 'revoked');
+  assert.equal(status.registered, false, 'cadastro histórico não deve ser confundido com autorização ativa');
+  assert.equal(status.everRegistered, true, 'cadastro histórico deve permanecer visível após revogação');
+  assert.equal(status.accessActive, false, 'histórico não significa autorização atual');
+  assert.equal(status.sessionsLast30Days, 1, 'revogação não apaga o histórico de sessões do mesmo contrato/e-mail');
   await auth.signOut();
   await auth.signInWithCredential(tenantGoogle);
   await assert.rejects(() => service.getTenantContractView(db, contractId, auth), /revogado|autorizado/i);

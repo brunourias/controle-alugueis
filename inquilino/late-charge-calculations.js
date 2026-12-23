@@ -38,7 +38,8 @@
     });
     const originalRent = amount(input.principalAmount);
     const receivedPrincipal = payments.reduce((sum, payment) => sum + amount(payment && payment.principal), 0);
-    const balance = Math.max(0, originalRent - receivedPrincipal);
+    const discountedPrincipal = payments.reduce((sum, payment) => sum + amount(payment && payment.discount), 0);
+    const balance = Math.max(0, originalRent - receivedPrincipal - discountedPrincipal);
     const fineRate = amount(input.finePercent) / 100;
     const monthlyInterestRate = amount(input.dailyInterestPercent) / 100;
     const dailyInterestRate = monthlyInterestRate / 30;
@@ -46,7 +47,7 @@
       Number(payment && payment.fine) > 0 || !!(payment && payment.fineWaived === true)
     );
     const latestInterestSettlementDate = payments.reduce((latest, payment) => {
-      if (Number(payment && payment.interest) <= 0 && !(payment && payment.interestWaived === true)) return latest;
+      if (amount(payment && payment.interest) <= 0 && !(payment && payment.interestWaived === true)) return latest;
       const paidAt = localDay(payment && payment.paidAt);
       return paidAt && (!latest || paidAt > latest) ? paidAt : latest;
     }, null);
@@ -56,7 +57,37 @@
     const days = Math.max(0, Math.floor((target - interestStart) / 86400000));
     const overdue = target > due;
     const fineAmount = overdue && !hasFineSettlement ? balance * fineRate : 0;
-    const interestAmount = overdue ? balance * dailyInterestRate * days : 0;
+    // Accrue interest against the principal that was actually outstanding on
+    // each day. A partial principal payment must not retroactively reduce the
+    // balance for days before it was received.
+    let interestAmount = 0;
+    if (overdue && dailyInterestRate > 0 && days > 0) {
+      const datedPayments = payments.map((payment, index) => ({
+        date: localDay(payment && payment.paidAt),
+        principal: amount(payment && payment.principal) + amount(payment && payment.discount),
+        index
+      })).filter(payment => payment.date && payment.principal > 0 && payment.date <= target)
+        .sort((left, right) => left.date - right.date || left.index - right.index);
+      let outstanding = Math.max(0, originalRent - datedPayments
+        .filter(payment => payment.date <= interestStart)
+        .reduce((sum, payment) => sum + payment.principal, 0));
+      let cursor = interestStart;
+      for (let index = 0; index < datedPayments.length;) {
+        const paymentDate = datedPayments[index].date;
+        let principalPaidOnDate = 0;
+        while (index < datedPayments.length && datedPayments[index].date.getTime() === paymentDate.getTime()) {
+          if (paymentDate > interestStart) principalPaidOnDate += datedPayments[index].principal;
+          index += 1;
+        }
+        if (paymentDate <= interestStart || paymentDate >= target) continue;
+        const intervalDays = Math.max(0, Math.floor((paymentDate - cursor) / 86400000));
+        interestAmount += outstanding * dailyInterestRate * intervalDays;
+        outstanding = Math.max(0, outstanding - principalPaidOnDate);
+        cursor = paymentDate;
+      }
+      const remainingDays = Math.max(0, Math.floor((target - cursor) / 86400000));
+      interestAmount += outstanding * dailyInterestRate * remainingDays;
+    }
     const chargesAmount = fineAmount + interestAmount;
 
     return {
@@ -67,6 +98,7 @@
       rentAmount: balance,
       originalRentAmount: originalRent,
       receivedPrincipal,
+      discountedPrincipal,
       fineRate,
       monthlyInterestRate,
       fineAmount,
@@ -96,7 +128,7 @@
         dailyInterestPercent
       });
       if (!result || result.rentAmount <= 0.009) return item;
-      const hasPrincipalPayment = result.receivedPrincipal > 0.009;
+      const hasPrincipalPayment = result.receivedPrincipal + result.discountedPrincipal > 0.009;
       return {
         ...item,
         status: hasPrincipalPayment

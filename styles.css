@@ -1394,7 +1394,7 @@ tfoot td {
 .received-breakdown-row small { color: var(--muted); font-size: .75rem; line-height: 1.32; }
 .received-breakdown-row small { color: #9a6312; font-weight: 700; }
 .received-breakdown-row b { flex: 0 0 auto; color: var(--teal-dark); white-space: nowrap; }
-.received-breakdown-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.received-breakdown-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .received-breakdown-summary span { display: grid; gap: 4px; padding: 10px; border-radius: 10px; background: #eef8f6; color: var(--muted); font-size: .72rem; }
 .received-breakdown-summary strong { color: var(--teal-dark); font-size: .85rem; }
 @media (max-width: 520px) {

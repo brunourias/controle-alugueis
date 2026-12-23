@@ -19,7 +19,38 @@ const partial = charges.calculate({
 });
 assert.equal(partial.rentAmount, 600);
 assert.equal(partial.fineAmount, 60);
-assert.ok(Math.abs(partial.interestAmount - 0.4) < 1e-9);
+assert.ok(Math.abs(partial.interestAmount - (1000 * 0.01 / 30 + 600 * 0.01 / 30)) < 1e-9,
+  'juros devem refletir o principal realmente aberto em cada intervalo antes e depois da baixa parcial');
+
+const partialWithDiscount = charges.calculate({
+  dueDate: '2026-12-10', calculationDate: new Date(2026, 11, 12), principalAmount: 1000,
+  payments: [{ paidAt: '2026-12-11T12:00:00.000Z', principal: 200, discount: 300, fine: 0, interest: 0 }], ...policy
+});
+assert.equal(partialWithDiscount.receivedPrincipal, 200, 'desconto não pode ser somado ao dinheiro recebido');
+assert.equal(partialWithDiscount.discountedPrincipal, 300, 'desconto deve ser identificado como abatimento de principal');
+assert.equal(partialWithDiscount.rentAmount, 500, 'saldo principal deve abater recebimento e desconto');
+assert.equal(partialWithDiscount.fineAmount, 50, 'multa deve incidir apenas no saldo principal após desconto');
+assert.ok(Math.abs(partialWithDiscount.interestAmount - 0.5) < 1e-9,
+  'juros devem passar de R$ 1.000 para R$ 500 somente depois da data do desconto');
+
+const multiplePartials = charges.calculate({
+  dueDate: '2026-12-10', calculationDate: new Date(2026, 11, 15), principalAmount: 1000,
+  payments: [
+    { paidAt: '2026-12-12T12:00:00.000Z', principal: 400 },
+    { paidAt: '2026-12-14T12:00:00.000Z', principal: 200 }
+  ], ...policy
+});
+assert.equal(multiplePartials.rentAmount, 400);
+assert.equal(multiplePartials.fineAmount, 40);
+assert.ok(Math.abs(multiplePartials.interestAmount - 1.2) < 1e-9,
+  'pagamentos sucessivos devem reduzir juros somente a partir de suas próprias datas');
+
+const partialBeforeDue = charges.calculate({
+  dueDate: '2026-12-10', calculationDate: new Date(2026, 11, 12), principalAmount: 1000,
+  payments: [{ paidAt: '2026-12-09T12:00:00.000Z', principal: 400 }], ...policy
+});
+assert.ok(Math.abs(partialBeforeDue.interestAmount - 0.4) < 1e-9,
+  'pagamento anterior ao vencimento reduz o saldo desde o primeiro dia de atraso');
 
 const settledCharges = charges.calculate({
   dueDate: '2026-12-10', calculationDate: new Date(2026, 11, 13), principalAmount: 1000,
@@ -51,4 +82,4 @@ assert.equal(refreshed.installments[3].status, 'conferir', 'competências ambíg
 const dayAfter = charges.refreshProjection(view, new Date(2026, 11, 13));
 assert.ok(dayAfter.installments[0].interest > refreshed.installments[0].interest, 'o saldo exibido deve acompanhar a passagem do dia');
 
-console.log('PASS: cálculo compartilhado atualiza multa/juros, pagamento parcial, dispensas, datas e parcelas protegidas.');
+console.log('PASS: cálculo compartilhado atualiza multa/juros em pagamentos parciais sucessivos, dispensas, datas e parcelas protegidas.');

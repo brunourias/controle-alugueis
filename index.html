@@ -12,10 +12,10 @@
             window.scrollTo(0, 0);
         </script>
 
-        <link rel="manifest" href="manifest.json?v=367" />
+        <link rel="manifest" href="manifest.json?v=368" />
         <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
         <link rel="apple-touch-icon" href="icons/icon-192.png" />
-        <link rel="stylesheet" href="styles.css?v=367" />
+        <link rel="stylesheet" href="styles.css?v=368" />
     
 <style>
     /* Histórico de contratos */
@@ -374,7 +374,7 @@
                     <button class="report-card" type="button" data-report-destination="closures"><span class="report-card-icon">🔑</span><strong>Encerramentos</strong><small>Rescisões, acordos, cauções e pendências.</small></button>
                     <button class="report-card" type="button" data-report-destination="documents"><span class="report-card-icon">📁</span><strong>Documentos</strong><small>Recibos, termos de chaves e demonstrativos salvos.</small></button>
                     <button class="report-card" type="button" data-report-destination="contracts"><span class="report-card-icon">📝</span><strong>Contratos</strong><small>Renovações, pendências e contratos encerrados.</small></button>
-                    <button class="report-card" type="button" data-report-destination="portal-usage"><span class="report-card-icon">📱</span><strong>Uso do Portal do Inquilino</strong><small>Quem ativou o acesso, último uso e frequência.</small></button>
+                    <button class="report-card" type="button" data-report-destination="portal-usage"><span class="report-card-icon">📱</span><strong>Uso do Portal do Inquilino</strong><small>Status do acesso, último uso e sessões iniciadas.</small></button>
                 </div>
             </section>
 
@@ -447,6 +447,7 @@
                         <p id="tenantPortalSafetyNote" class="field-help" role="status"><strong>Portal do Inquilino.</strong> Convites e dados são protegidos pelas regras do Firebase e ficam vinculados à unidade, ao e-mail autorizado e ao contrato ativo.</p>
                         <p id="tenantPortalContext" class="field-help"></p>
                         <label>Minha chave PIX (opcional)<input type="text" id="tenantPortalPixKey" maxlength="180" autocomplete="off" placeholder="CPF, e-mail, telefone ou chave aleatória" /></label>
+                        <p id="tenantPortalPixStatus" class="field-help" role="status" aria-live="polite">Em uma unidade existente, a chave é salva automaticamente ao editar. Em uma unidade nova, clique em “Salvar alterações”.</p>
                         <p class="field-help">O inquilino apenas copia esta chave e faz o pagamento no aplicativo do banco. O portal não inicia nem confirma pagamentos.</p>
                         <div class="tenant-portal-notice-editor">
                             <h4>Comunicados para o inquilino</h4>
@@ -954,6 +955,11 @@
                     </label>
                     <small>Esta data vale somente para o saldo desta parcela e não altera os próximos aluguéis.</small>
                 </div>
+                        <label>
+                            Desconto no principal
+                            <input type="text" id="paymentAdjustDiscount" inputmode="decimal" data-money="true" value="0,00">
+                            <small>Abatimento autorizado no aluguel. Não entra no dinheiro recebido nem no comprovante como pagamento.</small>
+                        </label>
                         <label class="payment-interest-waiver">
                             <input type="checkbox" id="paymentAdjustNoFine" />
                             <span><strong>Não cobrar multa nesta baixa</strong><small>A multa deste período será dispensada; os juros permanecem separados.</small></span>
@@ -1183,9 +1189,9 @@
         <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
         <button id="mobileAddUnit" class="mobile-fab" type="button" aria-label="Nova unidade" title="Nova unidade">+</button>
 
-    <script src="energy-calculations.js?v=367"></script>
-    <script src="inquilino/tenant-invitations.js?v=20261221-4"></script>
-    <script src="inquilino/late-charge-calculations.js?v=1"></script>
-    <script src="app.js?v=367"></script>
+    <script src="energy-calculations.js?v=368"></script>
+    <script src="inquilino/tenant-invitations.js?v=20261223-1"></script>
+    <script src="inquilino/late-charge-calculations.js?v=2"></script>
+    <script src="app.js?v=368"></script>
     </body>
 </html>

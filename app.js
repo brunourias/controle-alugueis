@@ -335,6 +335,10 @@ document.addEventListener("click", function (event) {
     var tenantEmail = document.getElementById("tenantEmail");
     var tenantNotes = document.getElementById("tenantNotes");
     var tenantPortalPixKey = document.getElementById("tenantPortalPixKey");
+    var tenantPortalPixStatus = document.getElementById("tenantPortalPixStatus");
+    var tenantPortalPixSaveTimer = null;
+    var tenantPortalPixSyncPending = false;
+    var tenantPortalPixProjectionPending = false;
     var contractAttachment = document.getElementById("contractAttachment");
     var attachmentStatus = document.getElementById("attachmentStatus");
     var attachmentList = document.getElementById("attachmentList");
@@ -1337,7 +1341,18 @@ var historyRent = document.getElementById("historyRent");
 
     function setSyncStatus(message) {
         syncStatus.textContent = message;
-        if (/^Sincronizado/.test(String(message || ""))) { cloudLastSyncAt = Date.now(); showSaveFeedback("Salvo na nuvem", "success"); }
+        if (/^Sincronizado/.test(String(message || ""))) {
+            cloudLastSyncAt = Date.now();
+            showSaveFeedback("Salvo na nuvem", "success");
+            if (tenantPortalPixSyncPending && tenantPortalPixStatus) {
+                tenantPortalPixStatus.textContent = tenantPortalPixProjectionPending
+                    ? "Chave PIX salva na nuvem. Atualizando o Portal do Inquilino…"
+                    : "Chave PIX salva e confirmada na nuvem.";
+                tenantPortalPixSyncPending = false;
+            }
+        } else if (tenantPortalPixSyncPending && tenantPortalPixStatus && /^(Não sincronizado|Conflito de sincronização|Aguardando escolha|Modo consulta)/.test(String(message || ""))) {
+            tenantPortalPixStatus.textContent = "A chave PIX está salva neste aparelho, mas ainda não foi confirmada na nuvem. Verifique a mensagem de sincronização no topo da tela.";
+        }
         renderAccountHealth();
     }
 
@@ -3978,7 +3993,7 @@ var historyRent = document.getElementById("historyRent");
         // Checking the remaining principal directly preserves the agreement
         // date without recursing when a partial payment has a balance due date.
         var remainingPrincipal = payment && Array.isArray(payment.partialPayments)
-            ? Math.max(0, Number(rentForMonth(unit, selectedYear, month)) - paymentPrincipalReceived(payment))
+            ? Math.max(0, Number(rentForMonth(unit, selectedYear, month)) - paymentPrincipalReceived(payment) - paymentPrincipalDiscounted(payment))
             : 0;
         if (balanceDueDate && remainingPrincipal > 0.009) {
             return new Date(balanceDueDate + "T00:00:00");
@@ -4043,6 +4058,7 @@ var historyRent = document.getElementById("historyRent");
                     principal: entry && entry.rentAmount,
                     fine: entry && entry.fineAmount,
                     interest: entry && entry.interestAmount,
+                    discount: entry && entry.discountAmount,
                     fineWaived: entry && entry.fineWaived === true,
                     interestWaived: entry && entry.interestWaived === true
                 };
@@ -5470,6 +5486,7 @@ var historyRent = document.getElementById("historyRent");
                     var statusAmount = partial
                         ? '<span class="status-amount">Recebido ' + money(partial.totalReceived) +
                           '</span><span class="status-balance">Falta ' + money(partial.balanceWithCharges) + '</span>' +
+                          (partial.discounted > 0 ? '<span class="status-days">Desconto ' + money(partial.discounted) + '</span>' : '') +
                           (hasBalanceAgreement
                               ? '<span class="status-days">Saldo vence ' + escapeHtml(formatTimelineDate(partial.balanceDueDate)) + '</span>'
                               : '')
@@ -6357,15 +6374,24 @@ function renderSummary() {
         }, 0);
     }
 
+    function paymentPrincipalDiscounted(payment) {
+        if (!payment) return 0;
+        if (Array.isArray(payment.partialPayments)) return payment.partialPayments.reduce(function (sum, entry) {
+            return sum + Math.max(0, Number(entry && entry.discountAmount) || 0);
+        }, 0);
+        return Math.max(0, Number(payment.discountAmount) || 0);
+    }
+
     function partialPaymentInfo(unit, month) {
         var payment = getPaymentRecord(unit, selectedYear, month);
         if (!payment || !Array.isArray(payment.partialPayments) || !payment.partialPayments.length) return null;
         var due = Math.max(0, Number(rentForMonth(unit, selectedYear, month)) || 0);
         var received = Math.min(due, paymentPrincipalReceived(payment));
+        var discounted = Math.min(Math.max(0, due - received), paymentPrincipalDiscounted(payment));
         var totalReceived = payment.partialPayments.reduce(function (sum, entry) {
             return sum + Math.max(0, Number(entry && entry.totalAmount) || Number(entry && entry.rentAmount) || 0);
         }, 0);
-        var balance = Math.max(0, due - received);
+        var balance = Math.max(0, due - received - discounted);
         var chargeBreakdown = balance > 0.009
             ? lateChargeBreakdown(unit, month, new Date())
             : null;
@@ -6375,6 +6401,7 @@ function renderSummary() {
         return balance > 0.009 ? {
             due: due,
             received: received,
+            discounted: discounted,
             totalReceived: totalReceived,
             balance: balance,
             balanceCharges: balanceCharges,
@@ -6441,16 +6468,18 @@ function paymentOccursAfterDueDay(unit, month, paidAt) {
 
         var due = Math.max(0, Number(rentForMonth(unit, selectedYear, month)) || 0);
         var principal = paymentPrincipalReceived({ partialPayments: entries });
+        var discounted = paymentPrincipalDiscounted({ partialPayments: entries });
         var fine = entries.reduce(function (sum, item) { return sum + Math.max(0, Number(item.fineAmount) || 0); }, 0);
         var interest = entries.reduce(function (sum, item) { return sum + Math.max(0, Number(item.interestAmount) || 0); }, 0);
         var total = entries.reduce(function (sum, item) { return sum + Math.max(0, Number(item.totalAmount) || 0); }, 0);
         var latest = entries.slice().sort(function (left, right) {
             return String(left.paidAt || "").localeCompare(String(right.paidAt || ""));
         })[entries.length - 1];
-        var settled = principal + 0.009 >= due;
+        var settled = principal + discounted + 0.009 >= due;
 
         unit.paymentHistory[key] = {
             rentAmount: principal,
+            discountAmount: discounted,
             fineAmount: fine,
             interestAmount: interest,
             chargesAmount: fine + interest,
@@ -6471,7 +6500,7 @@ function paymentOccursAfterDueDay(unit, month, paidAt) {
             delete unit.activePaymentDates[key];
             delete unit.paidLate[key];
         }
-        return { settled: settled, received: principal, balance: Math.max(0, due - principal) };
+        return { settled: settled, received: principal, discounted: discounted, balance: Math.max(0, due - principal - discounted) };
     }
 
     function editPartialPayment(id, month, entryIndex) {
@@ -6513,8 +6542,10 @@ function paymentOccursAfterDueDay(unit, month, paidAt) {
         var due = Math.max(0, Number(rentForMonth(unit, selectedYear, month)) || 0);
         var received = paymentPrincipalReceived(savedPayment);
         var receivedOther = Math.max(0, received - (Number(editedEntry && editedEntry.rentAmount) || 0));
-        var available = Math.max(0, due - receivedOther);
-        var remaining = Math.max(0, due - received);
+        var discounted = paymentPrincipalDiscounted(savedPayment);
+        var discountedOther = Math.max(0, discounted - (Number(editedEntry && editedEntry.discountAmount) || 0));
+        var available = Math.max(0, due - receivedOther - discountedOther);
+        var remaining = Math.max(0, due - received - discounted);
         var payment = savedPayment || {
             paidAt: new Date().toISOString(), rentAmount: due, fineAmount: 0,
             interestAmount: 0, totalAmount: due
@@ -6527,7 +6558,8 @@ function paymentOccursAfterDueDay(unit, month, paidAt) {
             mode: editingEntry ? "edit-partial" : (registerPayment ? "register" : "adjust"),
             entryIndex: editingEntry ? editEntryIndex : null,
             dueAmount: due,
-            receivedOther: editingEntry ? receivedOther : received
+            receivedOther: editingEntry ? receivedOther : received,
+            discountedOther: editingEntry ? discountedOther : discounted
         };
 
         document.getElementById("paymentAdjustTitle").textContent =
@@ -6568,6 +6600,9 @@ function paymentOccursAfterDueDay(unit, month, paidAt) {
         setMoneyInput(document.getElementById("paymentAdjustInterest"), registerPayment
             ? Number(suggestedCharges && suggestedCharges.interestAmount) || 0
             : Number(payment.interestAmount) || 0);
+        setMoneyInput(document.getElementById("paymentAdjustDiscount"), editingEntry
+            ? Number(editedEntry.discountAmount) || 0
+            : (registerPayment ? 0 : Number(payment.discountAmount) || 0));
         var noInterestInput = document.getElementById("paymentAdjustNoInterest");
         var interestWaived = editingEntry
             ? editedEntry.interestWaived === true
@@ -6592,6 +6627,7 @@ function paymentOccursAfterDueDay(unit, month, paidAt) {
             // Mantém o registro simples para novas baixas e evidencia qualquer
             // exceção já aplicada ao corrigir um lançamento.
             advancedPanel.open = !!(agreementToggle.checked || fineWaived || interestWaived ||
+                Number(moneyInputValue(document.getElementById("paymentAdjustDiscount")) || 0) > 0 ||
                 document.getElementById("paymentAdjustNotes").value.trim());
         }
 
@@ -6599,13 +6635,16 @@ function paymentOccursAfterDueDay(unit, month, paidAt) {
         summary.hidden = !registerPayment;
         summary.innerHTML = registerPayment
             ? "<span>Valor da parcela<strong>" + money(due) + "</strong></span>" +
-              "<span>" + (editingEntry ? "Outras baixas" : "Já recebido") + "<strong>" +
-              money(editingEntry ? receivedOther : received) + "</strong></span>" +
+              "<span>" + (editingEntry ? "Outras baixas e descontos" : "Já baixado e descontado") + "<strong>" +
+              money(editingEntry ? receivedOther + discountedOther : received + discounted) + "</strong></span>" +
               "<span>" + (editingEntry ? "Máximo nesta baixa" : "Saldo principal") + "<strong>" +
               money(editingEntry ? available : remaining) + "</strong></span>" +
               '<span class="is-balance-after">Saldo após esta baixa<strong id="paymentAdjustBalanceAfter">' +
-              money(Math.max(0, due - (editingEntry ? receivedOther : received) -
-                  (moneyInputValue(document.getElementById("paymentAdjustRent")) || 0))) +
+              money(Math.max(0, due - (editingEntry ? receivedOther + discountedOther : received + discounted) -
+                  Math.max(0, (moneyInputValue(document.getElementById("paymentAdjustRent")) || 0) -
+                      (moneyInputValue(document.getElementById("paymentAdjustFine")) || 0) -
+                      (moneyInputValue(document.getElementById("paymentAdjustInterest")) || 0)) -
+                  (moneyInputValue(document.getElementById("paymentAdjustDiscount")) || 0))) +
               "</strong></span>" : "";
         renderPaymentChargeCalculation(suggestedCharges, interestWaived, fineWaived);
 
@@ -6710,10 +6749,12 @@ document
         var priorFine = moneyInputValue(fineInput) || 0;
         var totalInput = document.getElementById("paymentAdjustRent");
         var receivedValue = moneyInputValue(totalInput) || 0;
+        var discountedThisTime = Math.max(0, moneyInputValue(document.getElementById("paymentAdjustDiscount")) || 0);
         if (fineWaived) {
             var expectedWithFine = paymentAdjustContext &&
                 (paymentAdjustContext.mode === "register" || paymentAdjustContext.mode === "edit-partial")
-                ? Math.max(0, Number(paymentAdjustContext.dueAmount) - Number(paymentAdjustContext.receivedOther)) +
+                ? Math.max(0, Number(paymentAdjustContext.dueAmount) - Number(paymentAdjustContext.receivedOther) -
+                  Number(paymentAdjustContext.discountedOther || 0) - discountedThisTime) +
                   priorFine + (moneyInputValue(document.getElementById("paymentAdjustInterest")) || 0)
                 : null;
             if (expectedWithFine !== null && Math.abs(receivedValue - expectedWithFine) < 0.01) {
@@ -6740,6 +6781,7 @@ document
         var priorInterest = moneyInputValue(interestInput) || 0;
         var totalInput = document.getElementById("paymentAdjustRent");
         var receivedValue = moneyInputValue(totalInput) || 0;
+        var discountedThisTime = Math.max(0, moneyInputValue(document.getElementById("paymentAdjustDiscount")) || 0);
         if (interestWaived) {
             /*
              * Ao abrir uma baixa, o valor sugerido já inclui juros. Se o
@@ -6749,7 +6791,8 @@ document
              */
             var expectedWithInterest = paymentAdjustContext &&
                 (paymentAdjustContext.mode === "register" || paymentAdjustContext.mode === "edit-partial")
-                ? Math.max(0, Number(paymentAdjustContext.dueAmount) - Number(paymentAdjustContext.receivedOther)) +
+                ? Math.max(0, Number(paymentAdjustContext.dueAmount) - Number(paymentAdjustContext.receivedOther) -
+                  Number(paymentAdjustContext.discountedOther || 0) - discountedThisTime) +
                   (moneyInputValue(document.getElementById("paymentAdjustFine")) || 0) + priorInterest
                 : null;
             if (expectedWithInterest !== null && Math.abs(receivedValue - expectedWithInterest) < 0.01) {
@@ -6867,6 +6910,11 @@ document
 		tenantEmail.value = savedTenantEmail;
 		tenantNotes.value = hasCurrentContract ? unit.tenantNotes : "";
         if (tenantPortalPixKey) tenantPortalPixKey.value = unit && unit.tenantPortalPixKey || "";
+        if (tenantPortalPixStatus) {
+            tenantPortalPixStatus.textContent = unit
+                ? (unit.tenantPortalPixKey ? "Chave cadastrada. Alterações são salvas automaticamente." : "Ao digitar, a chave será salva automaticamente nesta unidade.")
+                : "Em uma unidade nova, a chave será salva junto com o cadastro ao clicar em “Salvar alterações”.";
+        }
 
 		historyTenant.value = "";
 		historyStart.value = "";
@@ -7806,6 +7854,55 @@ function saveExpense() {
         await updateBiometricUi();
     }
 
+    function saveTenantPortalPixKey() {
+        if (!tenantPortalPixKey) return false;
+        var unit = selectedTenantPortalUnit();
+        if (!unit) {
+            if (tenantPortalPixStatus) tenantPortalPixStatus.textContent = "Em uma unidade nova, salve o cadastro para gravar a chave PIX.";
+            return false;
+        }
+        var value = String(tenantPortalPixKey.value || "").trim().slice(0, 180);
+        var previous = String(unit.tenantPortalPixKey || "").trim();
+        if (value === previous) {
+            if (tenantPortalPixStatus) tenantPortalPixStatus.textContent = value ? "Esta chave PIX já está salva." : "A chave PIX está removida.";
+            return true;
+        }
+        unit.tenantPortalPixKey = value;
+        tenantPortalPixProjectionPending = unit.tenantPortalEnabled === true;
+        if (!saveState()) {
+            unit.tenantPortalPixKey = previous;
+            tenantPortalPixProjectionPending = false;
+            if (tenantPortalPixStatus) tenantPortalPixStatus.textContent = "Não foi possível salvar a chave PIX neste aparelho. Confira o espaço disponível e tente novamente.";
+            return false;
+        }
+        if (firebaseUser && navigator.onLine) {
+            tenantPortalPixSyncPending = true;
+            if (tenantPortalPixStatus) tenantPortalPixStatus.textContent = value
+                ? "Chave PIX salva neste aparelho. Confirmando na nuvem…"
+                : "Chave PIX removida neste aparelho. Confirmando na nuvem…";
+        } else if (tenantPortalPixStatus) {
+            tenantPortalPixStatus.textContent = value
+                ? "Chave PIX salva neste aparelho. A nuvem será atualizada quando a conta estiver conectada e online."
+                : "Chave PIX removida neste aparelho. A nuvem será atualizada quando a conta estiver conectada e online.";
+        }
+        return true;
+    }
+
+    function queueTenantPortalPixAutoSave(immediate) {
+        if (!tenantPortalPixKey) return;
+        clearTimeout(tenantPortalPixSaveTimer);
+        if (!selectedTenantPortalUnit()) {
+            if (tenantPortalPixStatus) tenantPortalPixStatus.textContent = "Em uma unidade nova, a chave será salva junto com o cadastro ao clicar em “Salvar alterações”.";
+            return;
+        }
+        if (tenantPortalPixStatus) tenantPortalPixStatus.textContent = "Salvando chave PIX…";
+        if (immediate) {
+            saveTenantPortalPixKey();
+            return;
+        }
+        tenantPortalPixSaveTimer = setTimeout(saveTenantPortalPixKey, 500);
+    }
+
     function saveUnit() {
         if (!requireWorkspacePermission("manageContracts")) return;
         var name = unitName.value.trim();
@@ -8139,11 +8236,21 @@ function saveExpense() {
             var units = state.units.filter(function (unit) { return unit && unit.id; });
             for (var i = 0; i < units.length; i += 1) {
                 try {
-                    await window.TenantInvitations.syncTenantPortalFromAdmin(
+                    var projectionResult = await window.TenantInvitations.syncTenantPortalFromAdmin(
                         tenantPortalEmulatorDb, tenantPortalLocalData(units[i]), tenantPortalEmulatorAuth
                     );
+                    if (tenantPortalPixProjectionPending && units[i].id === editingId && tenantPortalPixStatus) {
+                        tenantPortalPixStatus.textContent = projectionResult.synced && !projectionResult.revoked
+                            ? "Chave PIX atualizada e publicada no Portal do Inquilino."
+                            : "Chave salva na unidade. Habilite o Portal do Inquilino para compartilhá-la com o inquilino.";
+                        tenantPortalPixProjectionPending = false;
+                    }
                 } catch (error) {
                     console.warn("Portal do Inquilino: projeção local não sincronizada", units[i].id, error);
+                    if (tenantPortalPixProjectionPending && units[i].id === editingId && tenantPortalPixStatus) {
+                        tenantPortalPixStatus.textContent = "A chave foi salva na unidade, mas não foi possível atualizá-la no Portal do Inquilino: " + cloudErrorMessage(error);
+                        tenantPortalPixProjectionPending = false;
+                    }
                 }
             }
         }, 900);
@@ -8201,17 +8308,20 @@ function saveExpense() {
                 var payments = partials.map(function (entry) {
                     return {
                         paidAt: String(entry.paidAt || ""), principal: Math.max(0, Number(entry.rentAmount) || 0),
+                        discount: Math.max(0, Number(entry.discountAmount) || 0),
                         fine: Math.max(0, Number(entry.fineAmount) || 0), interest: Math.max(0, Number(entry.interestAmount) || 0),
                         total: Math.max(0, Number(entry.totalAmount) || Number(entry.rentAmount) || 0),
                         fineWaived: entry.fineWaived === true, interestWaived: entry.interestWaived === true
                     };
                 });
                 if (!payments.length && payment && (status === "pago" || status === "pago-atrasado")) payments.push({
-                    paidAt: paidAt, principal: Math.max(0, Number(payment.rentAmount) || amount),
+                    paidAt: paidAt, principal: Math.max(0, Number.isFinite(Number(payment.rentAmount)) ? Number(payment.rentAmount) : amount),
+                    discount: Math.max(0, Number(payment.discountAmount) || 0),
                     fine: Math.max(0, Number(payment.fineAmount) || 0), interest: Math.max(0, Number(payment.interestAmount) || 0),
                     total: Math.max(0, Number(payment.totalAmount) || amount)
                 });
                 var received = payments.reduce(function (sum, entry) { return sum + entry.total; }, 0);
+                var discounted = payments.reduce(function (sum, entry) { return sum + entry.discount; }, 0);
                 var fine = payments.reduce(function (sum, entry) { return sum + entry.fine; }, 0);
                 var interest = payments.reduce(function (sum, entry) { return sum + entry.interest; }, 0);
                 var balance = status === "pago" || status === "pago-atrasado" ? 0 : amount;
@@ -8234,12 +8344,12 @@ function saveExpense() {
                     }
                 }
                 if (ambiguous) {
-                    status = "conferir"; amount = null; received = null; balance = null;
+                    status = "conferir"; amount = null; received = null; discounted = null; balance = null;
                     fine = null; interest = null; totalDue = null; payments = []; paidAt = "";
                 }
                 installments.push({
                     period: ym, dueDate: dueDate, amount: amount, status: status,
-                    daysLate: lateDays, received: received, balance: balance,
+                    daysLate: lateDays, received: received, discounted: discounted, balance: balance,
                     fine: fine, interest: interest, totalDue: totalDue, paidAt: paidAt,
                     payments: payments, needsReview: ambiguous
                 });
@@ -8362,11 +8472,16 @@ function saveExpense() {
                 var lastAccessText = lastAccess && !isNaN(lastAccess.getTime())
                     ? lastAccess.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
                     : "ainda não registrado";
-                var frequencyText = result.registered
-                    ? (result.accessCountCapped ? "100+ acessos nos últimos 30 dias" : Number(result.accessesLast30Days || 0) + " acessos nos últimos 30 dias")
+                var sessionCount = Number(result.sessionsLast30Days != null ? result.sessionsLast30Days : result.accessesLast30Days) || 0;
+                var hasRegistration = result.everRegistered === true || result.registered === true;
+                var frequencyText = hasRegistration
+                    ? (result.accessCountCapped ? "100+ sessões nos últimos 30 dias" : sessionCount + " sessões nos últimos 30 dias")
                     : "uso ainda não iniciado";
+                if (hasRegistration && !result.accessCountCapped && Number(result.activeDaysLast30Days) > 0) {
+                    frequencyText += " · " + Number(result.activeDaysLast30Days) + " dias com acesso";
+                }
                 var registrationText = result.status === "accepted"
-                    ? (result.registered ? "ativado" : "aceito; vínculo aguardando confirmação")
+                    ? (result.accessActive ? "ativado e autorizado" : hasRegistration ? "cadastro feito; acesso inativo" : "aceito; vínculo aguardando confirmação")
                     : (labels[result.status] || result.status);
                 controls.status.textContent = "Cadastro: " + registrationText +
                     " · último acesso: " + lastAccessText + " · frequência: " + frequencyText;
@@ -8678,6 +8793,7 @@ function saveExpense() {
 
 			// Valor original do aluguel
 			amount: aluguel,
+			discountAmount: Math.max(0, Number(payment && payment.discountAmount) || 0),
 
 			// Encargos registrados no momento do pagamento
 			fineAmount: multa,
@@ -8685,7 +8801,9 @@ function saveExpense() {
 			chargesAmount: encargos,
 
 			// Total efetivamente pago
-			totalAmount: totalAtualizado,
+			totalAmount: payment && Number.isFinite(Number(payment.totalAmount))
+				? Math.max(0, Number(payment.totalAmount))
+				: totalAtualizado,
 
 			// A baixa do contrato ativo prevalece sobre qualquer registro
 			// antigo da mesma competência.
@@ -8702,7 +8820,8 @@ function saveExpense() {
 
         var installmentAmount = Math.max(0, Number(rentForMonth(unit, selectedYear, month)) || 0);
         var receivedThroughEntry = entries.slice(0, entryIndex + 1).reduce(function (sum, item) {
-            return sum + Math.max(0, Number(item && item.rentAmount) || 0);
+            return sum + Math.max(0, Number(item && item.rentAmount) || 0) +
+                Math.max(0, Number(item && item.discountAmount) || 0);
         }, 0);
         var balanceAfter = Math.max(0, installmentAmount - receivedThroughEntry);
         receiptContext = {
@@ -8716,6 +8835,7 @@ function saveExpense() {
             isPartialReceipt: true,
             installmentAmount: installmentAmount,
             amount: Number(entry.rentAmount) || 0,
+            discountAmount: Number(entry.discountAmount) || 0,
             fineAmount: Number(entry.fineAmount) || 0,
             interestAmount: Number(entry.interestAmount) || 0,
             chargesAmount: (Number(entry.fineAmount) || 0) + (Number(entry.interestAmount) || 0),
@@ -8749,6 +8869,7 @@ function saveExpense() {
 				: "";
 
 		var aluguel = Number(data.amount) || 0;
+        var desconto = Math.max(0, Number(data.discountAmount) || 0);
 		var multa = Number(data.fineAmount) || 0;
 		var juros = Number(data.interestAmount) || 0;
 		var jurosEncargos = Number(data.chargesAmount);
@@ -8756,10 +8877,8 @@ function saveExpense() {
 			jurosEncargos = multa + juros;
 		}
 
-		var totalRecebido =
-			data.status === "pago-atrasado"
-				? Number(data.totalAmount) || aluguel + jurosEncargos
-				: aluguel;
+        var totalRecebido = Number(data.totalAmount);
+        if (!Number.isFinite(totalRecebido)) totalRecebido = aluguel + jurosEncargos;
 
 		var valoresAtraso =
 			data.status === "pago-atrasado"
@@ -8783,13 +8902,16 @@ function saveExpense() {
 			  "</span></div>"
 			: "";
 
-		var receiptText =
+        var discountText = desconto > 0
+            ? " Foi concedido desconto de " + money(desconto) + " no principal; esse abatimento não compõe o valor recebido."
+            : "";
+        var receiptText =
             data.isPartialReceipt
                 ? "Recebi a importância de " + money(totalRecebido) +
                   " referente à baixa nº " + String(data.paymentNumber || 1) +
                   " do aluguel da " + escapeHtml(data.unit.name) + " no mês de " +
                   data.monthName + " de " + data.year + ". Saldo principal restante: " +
-                  money(data.balanceAfter) + "."
+                  money(data.balanceAfter) + "." + discountText
 			    : data.status === "pago-atrasado"
 				? "Recebi de forma integral a importância de " +
 				  money(totalRecebido) +
@@ -8804,15 +8926,15 @@ function saveExpense() {
 				  " referentes ao aluguel e " +
 				  money(jurosEncargos) +
 				  " referentes aos encargos pelo pagamento em atraso (multa e juros de mora)."
-				: "Recebi de forma integral a importância de " +
-				  money(aluguel) +
+                : "Recebi de forma integral a importância de " +
+                  money(totalRecebido) +
 				  " referente ao aluguel da " +
 				  escapeHtml(data.unit.name) +
 				  " no mês de " +
 				  data.monthName +
 				  " de " +
-				  data.year +
-				  ".";
+                  data.year +
+                  "." + discountText;
 
 		return (
 			'<div class="receipt-paper"><h3>' + (data.isPartialReceipt ? "Recibo de Pagamento" : "Recibo de Aluguel") + '</h3>' +
@@ -8824,6 +8946,7 @@ function saveExpense() {
 			'<div class="receipt-line"><strong>' + (data.isPartialReceipt ? "Principal recebido" : "Valor do aluguel") + '</strong><span>' +
 			money(aluguel) +
 			"</span></div>" +
+			(desconto > 0 ? '<div class="receipt-line"><strong>Desconto no principal</strong><span>' + money(desconto) + '</span></div>' : "") +
 			valoresAtraso +
             (data.isPartialReceipt
                 ? '<div class="receipt-line"><strong>Valor da parcela</strong><span>' + money(data.installmentAmount) +
@@ -9883,6 +10006,11 @@ function saveExpense() {
         .addEventListener("click", closeModal);
 
     document.getElementById("saveUnit").addEventListener("click", saveUnit);
+    if (tenantPortalPixKey) {
+        tenantPortalPixKey.addEventListener("input", function () { queueTenantPortalPixAutoSave(false); });
+        tenantPortalPixKey.addEventListener("change", function () { queueTenantPortalPixAutoSave(true); });
+        tenantPortalPixKey.addEventListener("blur", function () { queueTenantPortalPixAutoSave(true); });
+    }
     
 	archiveContract.addEventListener("click", archiveCurrentContract);
 addContractHistory.addEventListener("click", addContractHistoryEntry); 
@@ -10399,7 +10527,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             var currentPayment = payment && !payment.historicContractId &&
                 (!startDate || (paidDate && !isNaN(paidDate.getTime()) && paidDate >= startDate));
             return currentPayment
-                ? Math.max(0, Number(payment.rentAmount) || activeRent)
+                ? Math.max(0, Number.isFinite(Number(payment.rentAmount)) ? Number(payment.rentAmount) : activeRent)
                 : activeRent;
         }
 
@@ -10518,7 +10646,8 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         // parcela parcial exibe na grade. Antes, ela voltava ao aluguel cheio
         // e fazia o cartão divergir do valor "Falta".
         var receivedPrincipal = paymentPrincipalReceived({ partialPayments: entries });
-        var balance = Math.max(0, rent - receivedPrincipal);
+        var discountedPrincipal = paymentPrincipalDiscounted({ partialPayments: entries });
+        var balance = Math.max(0, rent - receivedPrincipal - discountedPrincipal);
         if (balance <= 0.009) return 0;
         var history = Array.isArray(unit && unit.contractHistory) ? unit.contractHistory : [];
         var contract = history.slice().reverse().find(function (item) {
@@ -10545,29 +10674,30 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         }
         if (!dueDate || isNaN(dueDate.getTime())) return balance;
 
-        var today = new Date();
-        today.setHours(0, 0, 0, 0);
-        var days = Math.floor((today - dueDate) / 86400000);
-        if (days <= 0) return balance;
-
-        var fineRate = Math.max(0, Number(state.settings.finePercent) || 0) / 100;
-        var dailyInterestRate = Math.max(0, Number(state.settings.dailyInterestPercent) || 0) / 100 / 30;
-        var hasFineSettlement = entries.some(function (entry) {
-            return Number(entry && entry.fineAmount) > 0 || !!(entry && entry.fineWaived === true);
+        // Historical arrears used to duplicate the late-charge formula here.
+        // Keep the date/rent lookup above (it is contract-history specific),
+        // then delegate the actual arithmetic to the same helper used by the
+        // current grid and tenant portal.
+        if (!window.TenantLateCharges || typeof window.TenantLateCharges.calculate !== "function") return balance;
+        var result = window.TenantLateCharges.calculate({
+            dueDate: dueDate,
+            calculationDate: new Date(),
+            principalAmount: rent,
+            payments: entries.map(function (entry) {
+                return {
+                    paidAt: entry && entry.paidAt,
+                    principal: entry && entry.rentAmount,
+                    discount: entry && entry.discountAmount,
+                    fine: entry && entry.fineAmount,
+                    interest: entry && entry.interestAmount,
+                    fineWaived: entry && entry.fineWaived === true,
+                    interestWaived: entry && entry.interestWaived === true
+                };
+            }),
+            finePercent: state.settings.finePercent,
+            dailyInterestPercent: state.settings.dailyInterestPercent
         });
-        var latestInterestSettlementDate = entries.reduce(function (latest, entry) {
-            if (Number(entry && entry.interestAmount) <= 0 && !(entry && entry.interestWaived === true)) return latest;
-            var paidAt = entry && entry.paidAt ? new Date(entry.paidAt) : null;
-            if (!paidAt || isNaN(paidAt.getTime())) return latest;
-            paidAt.setHours(0, 0, 0, 0);
-            return !latest || paidAt > latest ? paidAt : latest;
-        }, null);
-        var interestStart = latestInterestSettlementDate && latestInterestSettlementDate > dueDate
-            ? latestInterestSettlementDate : dueDate;
-        var interestDays = Math.max(0, Math.floor((today - interestStart) / 86400000));
-        var fine = hasFineSettlement ? 0 : balance * fineRate;
-        var interest = balance * dailyInterestRate * interestDays;
-        return balance + fine + interest;
+        return result ? Math.max(0, Number(result.totalAmount) || 0) : balance;
     }
 
     // Foto atual: todas as parcelas que continuam marcadas como Atrasado,
@@ -10685,7 +10815,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
                     var currentPayment = payment && !payment.historicContractId &&
                         (!contractStart || (paidDate && !isNaN(paidDate.getTime()) && paidDate >= contractStart));
                     metrics.received += currentPayment
-                        ? Math.max(0, Number(payment.rentAmount) || activeRent)
+                        ? Math.max(0, Number.isFinite(Number(payment.rentAmount)) ? Number(payment.rentAmount) : activeRent)
                         : activeRent;
                 } else if (activeStatus === "atrasado") {
                     addOpenLate(unit, activeRent);
@@ -10769,19 +10899,21 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             var activeRent = Math.max(0, Number(rentForMonth(unit, year, month)) || 0);
             var activeStatus = effectiveStatus(unit, month);
             var partial = partialPaymentInfo(unit, month);
-            if (partial && partial.received > 0) {
+            if (partial && (partial.received > 0 || partial.discounted > 0)) {
                 var partialEntries = payment && Array.isArray(payment.partialPayments) ? payment.partialPayments.slice() : [];
                 var latestPartial = partialEntries.sort(function (left, right) { return String(left.paidAt || "").localeCompare(String(right.paidAt || "")); }).pop();
                 var paymentList = partialEntries.map(function (entry) { return Number(entry && entry.totalAmount) > 0 ? money(Number(entry.totalAmount)) : ""; }).filter(Boolean);
                 var latestText = latestPartial && Number(latestPartial.totalAmount) > 0
                     ? "Pagamentos: " + paymentList.join(" + ") + " · última baixa: " + money(Number(latestPartial.totalAmount)) + (latestPartial.paidAt ? " em " + formatDate(new Date(latestPartial.paidAt)) : "")
                     : "Valor acumulado das baixas parciais";
-                rows.push({ unit: unit, tenant: unit.tenantName || "Inquilino", kind: "Baixas parciais acumuladas", principal: partial.received, payment: payment, detail: latestText, historic: false });
+                if (partial.discounted > 0) latestText += " · desconto no principal: " + money(partial.discounted);
+                rows.push({ unit: unit, tenant: unit.tenantName || "Inquilino", kind: "Baixas parciais acumuladas", principal: partial.received, discounted: partial.discounted, payment: payment, detail: latestText, historic: false });
             } else if (activeStatus === "pago") {
                 var paidDate = payment && payment.paidAt ? new Date(payment.paidAt) : null;
                 var contractStart = isValidDateValue(unit.startDate) ? new Date(unit.startDate + "T00:00:00") : null;
                 var currentPayment = payment && !payment.historicContractId && (!contractStart || (paidDate && !isNaN(paidDate.getTime()) && paidDate >= contractStart));
-                rows.push({ unit: unit, tenant: unit.tenantName || "Inquilino", kind: currentPayment ? "Contrato atual" : "Parcela ativa", principal: currentPayment ? Math.max(0, Number(payment.rentAmount) || activeRent) : activeRent, payment: currentPayment ? payment : null, historic: false });
+                var discountAmount = currentPayment ? Math.max(0, Number(payment.discountAmount) || 0) : 0;
+                rows.push({ unit: unit, tenant: unit.tenantName || "Inquilino", kind: discountAmount > 0 ? "Quitação com desconto" : currentPayment ? "Contrato atual" : "Parcela ativa", principal: currentPayment ? Math.max(0, Number.isFinite(Number(payment.rentAmount)) ? Number(payment.rentAmount) : activeRent) : activeRent, discounted: discountAmount, payment: currentPayment ? payment : null, historic: false });
             }
         });
         return rows;
@@ -10802,9 +10934,10 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
     function openReceivedBreakdown(month) {
         if (!receivedBreakdownModal || !Number.isInteger(month) || month < 0 || month > 11) return;
         var rows = receivedBreakdownForMonth(scopedUnits(), selectedYear, month);
-        var interest = 0, fine = 0, principal = 0;
+        var interest = 0, fine = 0, principal = 0, discounted = 0;
         rows.forEach(function (row) {
             principal += row.principal;
+            discounted += Math.max(0, Number(row.discounted) || 0);
         });
         var chargesForMonth = receivedChargesForMonth(scopedUnits(), selectedYear, month);
         interest = chargesForMonth.interest;
@@ -10816,9 +10949,10 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             var charges = row.payment ? Math.max(0, Number(row.payment.interestAmount) || 0) + Math.max(0, Number(row.payment.fineAmount) || 0) : 0;
             return '<article class="received-breakdown-row' + (row.historic ? ' is-historic' : '') + '"><div><strong>' + escapeHtml(row.unit.name) + '</strong><span>' + escapeHtml(row.tenant) + ' · ' + escapeHtml(row.kind) + '</span>' +
                 (row.detail ? '<small>' + escapeHtml(row.detail) + '</small>' : '') +
+                (Number(row.discounted) > 0 ? '<small>Desconto concedido: ' + money(row.discounted) + '</small>' : '') +
                 (charges ? '<small>Encargos recebidos: ' + money(charges) + '</small>' : '') + '</div><b>' + money(row.principal) + '</b></article>';
         }).join("") : '<p class="rent-changes-empty">Nenhuma baixa recebida nesta competência.</p>';
-        document.getElementById("receivedBreakdownSummary").innerHTML = '<span>Aluguéis recebidos <strong>' + money(principal) + '</strong></span><span>Juros e multa <strong>' + money(interest + fine) + '</strong></span><span>Caixa total <strong>' + money(principal + interest + fine) + '</strong></span>';
+        document.getElementById("receivedBreakdownSummary").innerHTML = '<span>Aluguéis recebidos <strong>' + money(principal) + '</strong></span><span>Descontos concedidos <strong>' + money(discounted) + '</strong></span><span>Juros e multa <strong>' + money(interest + fine) + '</strong></span><span>Caixa total <strong>' + money(principal + interest + fine) + '</strong></span>';
         ModalManager.open(receivedBreakdownModal);
     }
 
@@ -11133,7 +11267,9 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             (contract.tenantName || "Contrato encerrado") + " · " + ymLabel(key);
         var historicPaidDate = existingPayment && existingPayment.paidAt ? new Date(existingPayment.paidAt) : new Date();
         document.getElementById("paymentAdjustDate").value = !isNaN(historicPaidDate.getTime()) ? localDateValue(historicPaidDate) : localDateValue(new Date());
-        setMoneyInput(document.getElementById("paymentAdjustRent"), Number(existingPayment && existingPayment.rentAmount) || Number(contract.rent) || 0);
+        setMoneyInput(document.getElementById("paymentAdjustRent"), existingPayment && Number.isFinite(Number(existingPayment.rentAmount))
+            ? Number(existingPayment.rentAmount) : Number(contract.rent) || 0);
+        setMoneyInput(document.getElementById("paymentAdjustDiscount"), Number(existingPayment && existingPayment.discountAmount) || 0);
         setMoneyInput(document.getElementById("paymentAdjustFine"), Number(existingPayment && existingPayment.fineAmount) || 0);
         document.getElementById("paymentAdjustNoFine").checked = !!(existingPayment && existingPayment.fineWaived === true);
         document.getElementById("paymentAdjustFine").disabled = !!(existingPayment && existingPayment.fineWaived === true);
@@ -11149,7 +11285,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         if (historicAdvancedPanel) {
             historicAdvancedPanel.open = !!(existingPayment &&
                 (existingPayment.fineWaived === true || existingPayment.interestWaived === true ||
-                String(existingPayment.notes || "").trim()));
+                Number(existingPayment.discountAmount) > 0 || String(existingPayment.notes || "").trim()));
         }
         renderPaymentChargeCalculation(null,
             !!(existingPayment && existingPayment.interestWaived === true),
@@ -11204,10 +11340,12 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         var amount = Math.max(0, moneyInputValue(document.getElementById("paymentAdjustRent")) || 0);
         var fine = moneyInputValue(document.getElementById("paymentAdjustFine")) || 0;
         var interest = moneyInputValue(document.getElementById("paymentAdjustInterest")) || 0;
+        var discount = Math.max(0, moneyInputValue(document.getElementById("paymentAdjustDiscount")) || 0);
         var principal = (paymentAdjustContext.mode === "register" || paymentAdjustContext.mode === "edit-partial")
             ? Math.max(0, amount - fine - interest) : amount;
         output.textContent = money(Math.max(0,
-            Number(paymentAdjustContext.dueAmount) - Number(paymentAdjustContext.receivedOther) - principal));
+            Number(paymentAdjustContext.dueAmount) - Number(paymentAdjustContext.receivedOther) -
+            Number(paymentAdjustContext.discountedOther || 0) - principal - discount));
     }
 
     function recalculatePaymentCharges() {
@@ -11248,13 +11386,14 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         var fineWaived = !!document.getElementById("paymentAdjustNoFine").checked;
         var interest = moneyInputValue(document.getElementById("paymentAdjustInterest")) || 0;
         var interestWaived = !!document.getElementById("paymentAdjustNoInterest").checked;
+        var discount = moneyInputValue(document.getElementById("paymentAdjustDiscount")) || 0;
         var notes = document.getElementById("paymentAdjustNotes").value.trim();
         var agreementToggle = document.getElementById("paymentAdjustAgreement");
         var agreementDueInput = document.getElementById("paymentAdjustAgreementDueDate");
         var agreementDueDate = agreementToggle && agreementToggle.checked
             ? agreementDueInput.value
             : "";
-        if (!dateValue || !Number.isFinite(rent) || rent < 0 || fine < 0 || interest < 0) {
+        if (!dateValue || !Number.isFinite(rent) || rent < 0 || fine < 0 || interest < 0 || discount < 0) {
             notifyUser("Informe a data e valores válidos, sem números negativos.");
             return;
         }
@@ -11264,18 +11403,27 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         if (historicPaymentAdjustContext) {
             var historicUnit = state.units.find(function (item) { return item.id === historicPaymentAdjustContext.unitId; });
             if (!historicUnit) return;
-            createVersionedBackup("Baixa de parcela histórica", historicPaymentAdjustContext.key);
-            recordOperation("Baixa de parcela histórica", historicPaymentAdjustContext.key);
             ensureFinancialHistory(historicUnit);
             var historyIndex = historicPaymentAdjustContext.contractIndex;
             var historicContract = historicUnit.contractHistory[historyIndex] || null;
+            var historicPrincipalDue = Math.max(0, Number(historicContract && historicContract.rent) || 0);
+            if (historicPrincipalDue > 0 && rent + discount < historicPrincipalDue - 0.009) {
+                notifyUser("O principal recebido mais o desconto precisa quitar o aluguel histórico de " + money(historicPrincipalDue) + ". Use o lançamento parcial quando ainda houver saldo.");
+                return;
+            }
+            if (discount > Math.max(0, historicPrincipalDue - rent) + 0.009) {
+                notifyUser("O desconto não pode ultrapassar a parte do aluguel histórico que não foi recebida.");
+                return;
+            }
+            createVersionedBackup("Baixa de parcela histórica", historicPaymentAdjustContext.key);
+            recordOperation("Baixa de parcela histórica", historicPaymentAdjustContext.key);
             if (historicPaymentOccurredLate(historicUnit, historicContract, historicPaymentAdjustContext.key, paidAt, fine, interest)) {
                 historicUnit.lateLedger[historicPaymentAdjustContext.key] = "paid";
             } else {
                 delete historicUnit.lateLedger[historicPaymentAdjustContext.key];
             }
             historicUnit.paymentHistory[historicPaymentAdjustContext.key] = {
-                rentAmount: rent, fineAmount: fine, interestAmount: interest,
+                rentAmount: rent, discountAmount: discount, fineAmount: fine, interestAmount: interest,
                 chargesAmount: fine + interest, totalAmount: rent + fine + interest,
                 paidAt: paidAt, notes: notes, fineWaived: fineWaived, interestWaived: interestWaived,
                 historicContractId: historicPaymentAdjustContext.contractId
@@ -11308,16 +11456,23 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             var receivedOther = entries.reduce(function (sum, item, index) {
                 return sum + (index === entryIndex ? 0 : Math.max(0, Number(item && item.rentAmount) || 0));
             }, 0);
-            var available = Math.max(0, due - receivedOther);
+            var discountedOther = entries.reduce(function (sum, item, index) {
+                return sum + (index === entryIndex ? 0 : Math.max(0, Number(item && item.discountAmount) || 0));
+            }, 0);
+            var available = Math.max(0, due - receivedOther - discountedOther);
             var chargeTotal = fine + interest;
             var principal = Math.max(0, rent - chargeTotal);
             var maximumTotal = available + chargeTotal;
-            if (rent <= 0 || rent - maximumTotal > 0.009) {
+            if ((rent <= 0 && discount <= 0) || rent - maximumTotal > 0.009) {
                 notifyUser("Informe um valor maior que zero e não superior ao total devido de " + money(maximumTotal) + ".");
                 return;
             }
             if ((paymentAdjustContext.mode === "register" || paymentAdjustContext.mode === "edit-partial") && principal <= 0 && rent < chargeTotal - 0.009) {
                 notifyUser("O valor recebido não cobre os encargos calculados para esta baixa.");
+                return;
+            }
+            if (discount > available - principal + 0.009) {
+                notifyUser("O desconto não pode ultrapassar o saldo principal restante de " + money(Math.max(0, available - principal)) + ".");
                 return;
             }
 
@@ -11326,6 +11481,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
                 contractId: previousEntry && previousEntry.contractId || contractIdForInstallment(activeUnit, selectedYear, paymentAdjustContext.month),
                 paidAt: paidAt,
                 rentAmount: (paymentAdjustContext.mode === "register" || paymentAdjustContext.mode === "edit-partial") ? principal : rent,
+                discountAmount: discount,
                 fineAmount: fine,
                 fineWaived: fineWaived,
                 interestAmount: interest,
@@ -11336,7 +11492,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             if (editingEntry) entries[entryIndex] = entry;
             else entries.push(entry);
 
-            var willSettle = receivedOther + principal + 0.009 >= due;
+            var willSettle = receivedOther + discountedOther + principal + discount + 0.009 >= due;
             if (!willSettle && agreementToggle && agreementToggle.checked) {
                 if (!isValidDateValue(agreementDueDate) || agreementDueDate < dateValue) {
                     notifyUser("Informe um novo vencimento igual ou posterior à data desta baixa.");
@@ -11367,11 +11523,20 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             return;
         }
 
+        var activePrincipalDue = Math.max(0, Number(rentForMonth(activeUnit, selectedYear, paymentAdjustContext.month)) || 0);
+        if (rent + discount < activePrincipalDue - 0.009) {
+            notifyUser("O principal recebido mais o desconto precisa quitar o aluguel de " + money(activePrincipalDue) + ". Registre esta baixa como parcial para manter saldo em aberto.");
+            return;
+        }
+        if (discount > Math.max(0, activePrincipalDue - rent) + 0.009) {
+            notifyUser("O desconto não pode ultrapassar a parte do aluguel que não foi recebida.");
+            return;
+        }
         createVersionedBackup("Ajuste de pagamento", paymentAdjustContext.key);
         recordOperation("Ajuste de pagamento", paymentAdjustContext.key);
         ensureFinancialHistory(activeUnit);
         activeUnit.paymentHistory[paymentAdjustContext.key] = {
-            rentAmount: rent, fineAmount: fine, interestAmount: interest,
+            rentAmount: rent, discountAmount: discount, fineAmount: fine, interestAmount: interest,
             chargesAmount: fine + interest, totalAmount: rent + fine + interest,
             paidAt: paidAt, notes: notes, fineWaived: fineWaived, interestWaived: interestWaived,
             contractId: contractIdForInstallment(activeUnit, selectedYear, paymentAdjustContext.month)
@@ -11393,11 +11558,13 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
             unit: { name: unit.name, tenantName: contract.tenantName || "" },
             month: parts[1] - 1, year: parts[0], monthName: fullMonths[parts[1] - 1],
             issuedAt: formatDate(new Date()), status: historicalInstallmentState(unit, key) === "pago-atrasado" ? "pago-atrasado" : "pago",
-            amount: Number(payment && payment.rentAmount) || Number(contract.rent) || 0,
+            amount: payment && Number.isFinite(Number(payment.rentAmount))
+                ? Number(payment.rentAmount) : Number(contract.rent) || 0,
+            discountAmount: Number(payment && payment.discountAmount) || 0,
             fineAmount: Number(payment && payment.fineAmount) || 0,
             interestAmount: Number(payment && payment.interestAmount) || 0,
             chargesAmount: Number(payment && payment.chargesAmount) || 0,
-            totalAmount: Number(payment && payment.totalAmount) || Number(contract.rent) || 0,
+            totalAmount: payment && Number.isFinite(Number(payment.totalAmount)) ? Number(payment.totalAmount) : Number(contract.rent) || 0,
             paidAt: payment && payment.paidAt || null,
             tenantName: contract.tenantName || ""
         };
@@ -12039,6 +12206,7 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
     document.getElementById("closeContractInstallments").addEventListener("click", function () { ModalManager.close(contractInstallmentsModal); });
     document.getElementById("closeContractInstallmentsTop").addEventListener("click", function () { ModalManager.close(contractInstallmentsModal); });
     document.getElementById("paymentAdjustFine").addEventListener("input", updatePaymentAdjustTotal);
+    document.getElementById("paymentAdjustDiscount").addEventListener("input", updatePaymentAdjustTotal);
     document.getElementById("createBackupNow").addEventListener("click", function () {
         createVersionedBackup("Backup manual", "");
         recordOperation("Backup manual criado", "");
@@ -13544,16 +13712,19 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
                         tenantPortalEmulatorAuth
                     );
                     if (result.enabled) enabledCount += 1;
-                    if (result.registered) registeredCount += 1;
-                    var labels = { pending: "Aguardando cadastro", accepted: result.registered ? "Cadastrado e autorizado" : "Vínculo a confirmar", revoked: "Acesso revogado", expired: "Convite expirado", enabled: "Convite ainda não gerado", disabled: "Portal desabilitado", not_found: "Ainda não habilitado" };
+                    if (result.accessActive) registeredCount += 1;
+                    var hasRegistration = result.everRegistered === true || result.registered === true;
+                    var labels = { pending: "Aguardando cadastro", accepted: result.accessActive ? "Cadastrado e autorizado" : hasRegistration ? "Cadastro feito; acesso inativo" : "Vínculo a confirmar", revoked: "Acesso revogado", expired: "Convite expirado", enabled: "Convite ainda não gerado", disabled: "Portal desabilitado", not_found: "Ainda não habilitado" };
                     var lastAccess = result.lastAccessAt && result.lastAccessAt.toDate
                         ? result.lastAccessAt.toDate()
                         : (result.lastAccessAt ? new Date(result.lastAccessAt) : null);
                     var lastText = lastAccess && !isNaN(lastAccess.getTime())
                         ? lastAccess.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
                         : "Ainda não acessou";
-                    var frequency = result.registered
-                        ? (result.accessCountCapped ? "100+ acessos" : Number(result.accessesLast30Days || 0) + " acessos")
+                    var sessionCount = Number(result.sessionsLast30Days != null ? result.sessionsLast30Days : result.accessesLast30Days) || 0;
+                    var frequency = hasRegistration
+                        ? (result.accessCountCapped ? "100+ sessões" : sessionCount + " sessões") +
+                            (!result.accessCountCapped && Number(result.activeDaysLast30Days) > 0 ? " · " + Number(result.activeDaysLast30Days) + " dias com acesso" : "")
                         : "—";
                     return [unit.name, tenant, labels[result.status] || result.status, lastText, frequency];
                 } catch (error) {
@@ -13563,15 +13734,15 @@ addContractHistory.addEventListener("click", addContractHistoryEntry);
         }
         if (!document.body.contains(modal) || Number(modal.dataset.portalUsageRequest) !== requestId) return;
         var enterpriseLabel = selectedEmpreendimentoId === "todos" ? "Todos os empreendimentos" : ((state.empreendimentos.find(function (item) { return item.id === selectedEmpreendimentoId; }) || {}).name || "Empreendimento");
-        var headings = ["Unidade", "Inquilino", "Cadastro / acesso", "Último acesso", "Frequência · 30 dias"];
-        var summary = '<div class="report-detail-metrics"><article><small>Unidades na consulta</small><strong>' + units.length + '</strong><span>Escopo selecionado</span></article><article><small>Portal habilitado</small><strong>' + enabledCount + '</strong><span>' + registeredCount + ' cadastro(s) ativado(s)</span></article><article><small>Frequência</small><strong>Últimos 30 dias</strong><span>Até 100 eventos recentes por contrato</span></article></div>';
+        var headings = ["Unidade", "Inquilino", "Cadastro / acesso", "Último acesso", "Sessões · 30 dias"];
+        var summary = '<div class="report-detail-metrics"><article><small>Unidades na consulta</small><strong>' + units.length + '</strong><span>Escopo selecionado</span></article><article><small>Portal habilitado</small><strong>' + enabledCount + '</strong><span>' + registeredCount + ' acesso(s) ativo(s)</span></article><article><small>Sinal de uso</small><strong>Últimos 30 dias</strong><span>Conta sessões iniciadas; não mede tempo no aplicativo</span></article></div>';
         var rowsHtml = '<div class="report-result-list">' + (statusRows.length ? statusRows.map(function (row) {
             return '<article class="report-result-row">' + row.map(function (cell, index) {
                 return '<span><small>' + escapeHtml(headings[index]) + '</small><strong>' + escapeHtml(String(cell)) + '</strong></span>';
             }).join("") + '</article>';
         }).join("") : '<article class="report-result-row"><span><strong>Nenhuma unidade encontrada no escopo selecionado.</strong></span></article>') + '</div>';
         modal.querySelector("#reportDetailTitle").textContent = title;
-        modal.querySelector("#reportDetailDescription").textContent = "Empreendimento: " + enterpriseLabel + ". O acesso só conta como cadastrado quando o convite foi ativado pela conta autorizada.";
+        modal.querySelector("#reportDetailDescription").textContent = "Empreendimento: " + enterpriseLabel + ". Sessão é uma abertura do portal registrada neste aparelho; não representa minutos de uso. O histórico permanece visível após revogação somente para o mesmo contrato e e-mail autorizado.";
         modal.querySelector("#reportDetailContent").innerHTML = summary + rowsHtml;
     }
 
