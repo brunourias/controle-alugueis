@@ -393,13 +393,38 @@
     const overdue = alerts.filter(item => item.kind === "late").length;
     const property = [view.propertyName, view.unitName].filter(Boolean).join(" · ");
     const currentDays = current ? TenantPaymentAlerts.daysUntilDue(current.dueDate) : null;
-    const priorityLabel = paymentSummary.kind === "late"
-      ? (paymentSummary.lateCount === 1 ? "Você tem uma parcela em atraso" : `Você tem ${paymentSummary.lateCount} parcelas em atraso`)
-      : paymentSummary.kind === "today" ? "Sua parcela vence hoje"
-        : paymentSummary.kind === "upcoming" ? `Sua parcela vence em ${paymentSummary.days} ${paymentSummary.days === 1 ? "dia" : "dias"}`
-          : Number(current && current.balance) > 0 && currentDays !== null ? `Próxima parcela · vence em ${currentDays} ${currentDays === 1 ? "dia" : "dias"}`
-            : current ? "Você está em dia" : "Nenhuma parcela publicada ainda";
-    return `<div class="eyebrow">SEU CONTRATO</div><h1>Olá, ${escapeHtml((view.tenantName || state.user.displayName || "").split(" ")[0] || "bem-vindo")}</h1><p class="muted home-property">${escapeHtml(property || "Contrato autorizado")}</p><h2 class="priority-installment-heading">${escapeHtml(priorityLabel)}</h2>${current ? installmentCard(current, true, paymentSummary.kind) : `<section class="empty-card">Ainda não há parcelas publicadas neste contrato.</section>`}<div class="home-metrics"><span>Em aberto <strong>${installments.filter(item => Number(item.balance) > 0).length}</strong></span><span>Em atraso <strong class="${overdue ? "has-overdue" : ""}">${overdue}</strong></span></div>`;
+    const openingMessage = current && current.needsReview === true ? "Esta parcela aguarda conferência do proprietário."
+      : paymentSummary.kind === "late"
+        ? (paymentSummary.lateCount === 1 ? "Você tem uma parcela em atraso" : `Você tem ${paymentSummary.lateCount} parcelas em atraso`)
+        : paymentSummary.kind === "today" ? "Sua parcela vence hoje"
+          : paymentSummary.kind === "upcoming" ? `Sua parcela vence em ${paymentSummary.days} ${paymentSummary.days === 1 ? "dia" : "dias"}`
+            : Number(current && current.balance) > 0 && currentDays !== null ? `Próxima parcela em ${currentDays} ${currentDays === 1 ? "dia" : "dias"}`
+              : current ? "Você está em dia" : "Nenhuma parcela publicada ainda";
+    return `<section class="home-welcome"><div class="eyebrow">SEU CONTRATO</div><h1>Olá, ${escapeHtml((view.tenantName || state.user.displayName || "").split(" ")[0] || "bem-vindo")}</h1><p class="muted home-property">${escapeHtml(property || "Contrato autorizado")}</p></section>${current ? renderHomePaymentCard(current, paymentSummary, openingMessage, view) : `<section class="home-payment-card is-clear"><div class="eyebrow">SEU ALUGUEL</div><h2>Nenhuma parcela publicada ainda</h2><p class="home-payment-message">Quando o proprietário publicar uma parcela, ela aparecerá aqui.</p><button class="secondary" type="button" data-open-tab="parcelas">Ver parcelas</button></section>`}<div class="metric-grid home-metric-grid"><article class="metric"><span>Parcelas em aberto</span><strong>${installments.filter(item => Number(item.balance) > 0).length}</strong></article><article class="metric ${overdue ? "metric-alert" : ""}"><span>Em atraso</span><strong>${overdue}</strong></article></div>`;
+  }
+
+  function renderHomePaymentCard(item, summary, openingMessage, view) {
+    const review = item.needsReview === true;
+    const openBalance = Number(item.balance) > 0;
+    const amountDue = Number(item.totalDue) > 0 ? Number(item.totalDue) : Number(item.balance);
+    const status = review ? "Conferir" : summary.kind === "late" ? "Em atraso" : summary.kind === "today" ? "Vence hoje" : summary.kind === "upcoming" ? `Vence em ${summary.days} ${summary.days === 1 ? "dia" : "dias"}` : String(item.status || (openBalance ? "Pendente" : "Pago"));
+    const kind = summary.kind !== "clear" ? summary.kind : review ? "review" : openBalance ? "pending" : "paid";
+    const statusClass = review ? "pending" : kind === "late" ? "late" : kind === "upcoming" ? "info" : statusTone(status);
+    const message = review ? "Esta parcela aguarda conferência do proprietário." : summary.kind === "late"
+      ? `Venceu em ${date(item.dueDate)} · ${Math.abs(summary.days)} ${Math.abs(summary.days) === 1 ? "dia de atraso" : "dias de atraso"}`
+      : summary.kind === "today" ? `Vencimento hoje · ${date(item.dueDate)}`
+        : summary.kind === "upcoming" ? `Vencimento em ${date(item.dueDate)}`
+          : openBalance ? `Vencimento em ${date(item.dueDate)}` : "Parcela quitada";
+    const received = Number(item.received) || 0;
+    const charges = Number(item.fine) + Number(item.interest);
+    const showBreakdown = !review && openBalance && (received > 0 || Number(item.discounted) > 0 || charges > 0 || Math.abs(amountDue - Number(item.amount)) > 0.009);
+    const details = showBreakdown ? `<div class="home-payment-details">${received > 0 ? `<div><span>Já pago</span><strong>${money(received)}</strong></div>` : ""}${Number(item.discounted) > 0 ? `<div><span>Desconto</span><strong>−${money(item.discounted)}</strong></div>` : ""}${Number(item.fine) > 0 ? `<div><span>Multa</span><strong>${money(item.fine)}</strong></div>` : ""}${Number(item.interest) > 0 ? `<div><span>Juros</span><strong>${money(item.interest)}</strong></div>` : ""}</div>` : "";
+    const pix = view.pix || {};
+    const pixValue = pix.copyPaste || pix.key || "";
+    const pixButton = pixValue
+      ? `<button class="secondary" type="button" data-action="copy-pix" data-copy="${escapeHtml(pixValue)}">Copiar PIX</button>`
+      : `<button class="secondary" type="button" data-open-tab="pix">Ver PIX</button>`;
+    return `<section class="home-payment-card is-${kind}"><div class="home-payment-head"><div><div class="eyebrow">PARCELA EM DESTAQUE</div><h2>${escapeHtml(monthName(item.period))}</h2></div><span class="status-badge ${statusClass}">${escapeHtml(status)}</span></div><p class="home-payment-message">${escapeHtml(openingMessage || message)}</p><div class="home-payment-amount"><span>${review ? "Situação" : openBalance ? "Total para pagar" : "Valor recebido"}</span><strong>${review ? "Em conferência" : money(openBalance ? amountDue : received || item.amount)}</strong></div><div class="home-payment-meta"><span>Vencimento</span><strong>${escapeHtml(date(item.dueDate))}</strong></div>${details}<div class="home-payment-actions"><button class="primary" type="button" data-open-tab="parcelas">Ver parcelas</button>${pixButton}</div></section>`;
   }
 
   function installmentCard(item, compact, priorityKind) {
