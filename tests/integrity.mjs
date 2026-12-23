@@ -42,8 +42,8 @@ assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador na
 assert.match(tenantPortal, /Ajuda para instalar/, "Uma janela PWA genérica não deve ser identificada falsamente como Portal instalado");
 assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/, "O modo standalone pode pertencer a outro app e não confirma a instalação do portal");
 assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v20/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
-assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=20/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v21/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=21/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
 assert.match(index, /manifest\.json\?v=368/, "O app administrativo deve renovar a identidade PWA em cache");
 assert.match(index, /tenant-invitations\.js\?v=20261223-1/, "O administrativo deve carregar a projeção de portal atualizada");
 assert.match(serviceWorker, /tenant-invitations\.js\?v=20261223-1/, "O cache administrativo deve incluir a projeção atualizada");
@@ -80,6 +80,9 @@ assert.match(tenantPortal, /showOpeningPaymentNotice = true;\s*renderPortal\(sta
 assert.match(tenantPortal, /function renderOpeningPaymentNotice\(/, "A abertura do portal deve exibir resumo do vencimento");
 assert.match(tenantPortal, /priorityKind === "late" \? "Em atraso"/, "A parcela destacada deve identificar como atrasada mesmo se o status armazenado estiver desatualizado");
 assert.match(tenantPortalStyles, /\.payment-opening-notice\{/, "O aviso de parcela vencida deve receber destaque visual próprio");
+assert.doesNotMatch(tenantPortal, /Os dados desta tela são uma projeção limitada/, "A mensagem de privacidade repetida não deve aparecer na tela inicial");
+assert.equal((tenantPortal.match(/class="account-footer"/g) || []).length, 1, "O e-mail e botão sair devem aparecer somente na seção de contrato");
+assert.match(tenantPortalStyles, /body\.portal-home-screen\{height:100dvh;overflow:hidden\}/, "A tela inicial mobile não deve exigir rolagem da página");
 assert.match(tenantPortal, /Mensagem do proprietário/, "Portal deve exibir comunicados enviados pelo proprietário");
 assert.match(tenantPortal, /Saldo publicado:/, "Alertas financeiros devem mostrar o saldo projetado publicado");
 assert.match(tenantPortal, /recordTenantPortalAccess/, "Cada sessão autorizada deve registrar uso no contrato ativo");

@@ -59,6 +59,10 @@
     const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     return item.dueDate && item.dueDate < localToday ? "Em atraso" : "Pendente";
   };
+  const setHomeScreen = enabled => {
+    appEl.classList.toggle("portal-home-screen", enabled);
+    document.body.classList.toggle("portal-home-screen", enabled);
+  };
 
   function initialize() {
     if (!window.TenantInvitations || !window.firebase) {
@@ -102,11 +106,13 @@
   }
 
   function renderFatal(message) {
+    setHomeScreen(false);
     navEl.hidden = true;
     appEl.innerHTML = `<section class="auth-card"><div class="eyebrow">PORTAL DO INQUILINO</div><h1>Não foi possível conectar</h1><p class="muted">${escapeHtml(message)}</p><p class="small muted">Endereço: ${escapeHtml(location.origin)}</p></section>`;
   }
 
   function renderLogin() {
+    setHomeScreen(false);
     navEl.hidden = true;
     const inviteMessage = state.invitationId ? `<div class="inline-notice">Você recebeu um convite. Entre com uma Conta Google usando exatamente o e-mail autorizado.</div>` : "";
     appEl.innerHTML = `<section class="auth-card"><div class="eyebrow">PORTAL DO INQUILINO</div><h1>Seu aluguel, com clareza.</h1><p class="muted">Acompanhe parcelas, pagamentos, recibos e os dados do seu contrato em um só lugar.</p>${inviteMessage}<button class="primary wide" type="button" data-action="google-login" ${state.busy ? "disabled" : ""}>${state.busy ? "Conectando…" : "Entrar com Conta Google"}</button><p class="small muted center">Pode ser Gmail, Hotmail ou Outlook, desde que esse endereço esteja cadastrado em uma Conta Google. O e-mail deve ser o mesmo do convite.</p></section>`;
@@ -317,11 +323,13 @@
   }
 
   function renderNoAccess() {
+    setHomeScreen(false);
     navEl.hidden = true;
     appEl.innerHTML = `<section class="auth-card"><div class="eyebrow">ACESSO AO PORTAL</div><h1>Nenhum contrato vinculado</h1><p class="muted">Esta conta ainda não tem um contrato autorizado. Abra o link individual enviado pelo proprietário, ou peça que ele confira o e-mail cadastrado no convite.</p><div class="account-row"><span>Conta conectada</span><strong>${escapeHtml(state.user.email || "E-mail indisponível")}</strong></div><button class="secondary" type="button" data-action="logout">Sair</button></section>`;
   }
 
   function renderRevoked() {
+    setHomeScreen(false);
     navEl.hidden = true;
     appEl.innerHTML = `<section class="auth-card"><div class="eyebrow">ACESSO ENCERRADO</div><h1>Este contrato não está mais disponível</h1><p class="muted">O proprietário encerrou ou revogou a autorização. Os dados deste contrato foram removidos da tela e não podem mais ser consultados.</p><button class="secondary" type="button" data-action="logout">Sair da conta</button></section>`;
   }
@@ -334,14 +342,15 @@
   function renderPortal(tab) {
     if (!currentView()) { renderNoAccess(); return; }
     state.tab = tab;
+    setHomeScreen(tab === "inicio");
     navEl.hidden = false;
     const view = currentView();
     const noticeCount = paymentAlerts(view).length + (Array.isArray(view.notices) ? view.notices.filter(item => item && item.active !== false).length : 0);
     navEl.innerHTML = tabs.map(([id, icon, label]) => `<button type="button" data-tab="${id}" ${id === tab ? 'aria-current="page"' : ""}><span aria-hidden="true">${icon}</span>${label}${id === "avisos" && noticeCount ? `<b class="nav-alert-count" aria-label="${noticeCount} avisos disponíveis">${noticeCount > 99 ? "99+" : noticeCount}</b>` : ""}</button>`).join("");
     const panels = { inicio: renderHome(view), parcelas: renderInstallments(view), rateios: renderUtilities(view), avisos: renderNotices(view), recibos: renderReceipts(view), contrato: renderContract(view), pix: renderPix(view) };
-    const openingNotice = state.showOpeningPaymentNotice ? renderOpeningPaymentNotice(view) : "";
+    const openingNotice = state.showOpeningPaymentNotice && tab !== "inicio" ? renderOpeningPaymentNotice(view) : "";
     state.showOpeningPaymentNotice = false;
-    appEl.innerHTML = `${openingNotice}${contractPicker()}${panels[tab] || panels.inicio}<div class="account-footer"><span>${escapeHtml(state.user.email)}</span><button class="text-button" type="button" data-action="logout">Sair</button></div>`;
+    appEl.innerHTML = `${openingNotice}${contractPicker()}${panels[tab] || panels.inicio}`;
   }
 
   function renderOpeningPaymentNotice(view) {
@@ -377,12 +386,20 @@
     const now = new Date();
     const currentPeriod = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     const paymentSummary = TenantPaymentAlerts.openingSummary(view);
-    const current = paymentSummary.item || installments.find(item => item.period === currentPeriod) || installments.find(item => Number(item.balance) > 0) || installments[0];
+    const currentPeriodItem = installments.find(item => item.period === currentPeriod);
+    const nearestOpen = installments.filter(item => Number(item.balance) > 0).sort((a, b) => String(a.dueDate || a.period).localeCompare(String(b.dueDate || b.period)))[0];
+    const current = paymentSummary.item || (currentPeriodItem && Number(currentPeriodItem.balance) > 0 ? currentPeriodItem : null) || nearestOpen || currentPeriodItem || installments[0];
     const alerts = paymentAlerts(view);
     const overdue = alerts.filter(item => item.kind === "late").length;
     const property = [view.propertyName, view.unitName].filter(Boolean).join(" · ");
-    const priorityLabel = paymentSummary.kind === "late" ? "Parcela em atraso" : paymentSummary.kind === "today" ? "Parcela que vence hoje" : paymentSummary.kind === "upcoming" ? "Próxima parcela" : Number(current && current.balance) > 0 ? "Parcela do mês" : "Última parcela";
-    return `<div class="eyebrow">SEU CONTRATO</div><h1>Olá, ${escapeHtml((view.tenantName || state.user.displayName || "").split(" ")[0] || "bem-vindo")}</h1><p class="muted">${escapeHtml(property || "Contrato autorizado")}</p>${current ? `<h2 class="priority-installment-heading">${priorityLabel}</h2>${installmentCard(current, true, paymentSummary.kind)}` : `<section class="empty-card">Ainda não há parcelas publicadas neste contrato.</section>`}<section class="hero-card"><div class="hero-top"><span>ALUGUEL MENSAL</span><span class="hero-icon">⌂</span></div><strong>${money(view.rent)}</strong><p>Vencimento no dia ${escapeHtml(view.dueDay || "—")}</p></section><div class="metric-grid"><article class="metric"><span>Parcelas em aberto</span><strong>${installments.filter(item => Number(item.balance) > 0).length}</strong></article><article class="metric ${overdue ? "metric-alert" : ""}"><span>Em atraso</span><strong>${overdue}</strong></article></div><div class="privacy-note">Os dados desta tela são uma projeção limitada ao seu contrato. O cadastro administrativo completo não é compartilhado.</div>`;
+    const currentDays = current ? TenantPaymentAlerts.daysUntilDue(current.dueDate) : null;
+    const priorityLabel = paymentSummary.kind === "late"
+      ? (paymentSummary.lateCount === 1 ? "Você tem uma parcela em atraso" : `Você tem ${paymentSummary.lateCount} parcelas em atraso`)
+      : paymentSummary.kind === "today" ? "Sua parcela vence hoje"
+        : paymentSummary.kind === "upcoming" ? `Sua parcela vence em ${paymentSummary.days} ${paymentSummary.days === 1 ? "dia" : "dias"}`
+          : Number(current && current.balance) > 0 && currentDays !== null ? `Próxima parcela · vence em ${currentDays} ${currentDays === 1 ? "dia" : "dias"}`
+            : current ? "Você está em dia" : "Nenhuma parcela publicada ainda";
+    return `<div class="eyebrow">SEU CONTRATO</div><h1>Olá, ${escapeHtml((view.tenantName || state.user.displayName || "").split(" ")[0] || "bem-vindo")}</h1><p class="muted home-property">${escapeHtml(property || "Contrato autorizado")}</p><h2 class="priority-installment-heading">${escapeHtml(priorityLabel)}</h2>${current ? installmentCard(current, true, paymentSummary.kind) : `<section class="empty-card">Ainda não há parcelas publicadas neste contrato.</section>`}<div class="home-metrics"><span>Em aberto <strong>${installments.filter(item => Number(item.balance) > 0).length}</strong></span><span>Em atraso <strong class="${overdue ? "has-overdue" : ""}">${overdue}</strong></span></div>`;
   }
 
   function installmentCard(item, compact, priorityKind) {
@@ -391,7 +408,7 @@
     const label = priorityStatus || item.status || (Number(item.balance) > 0 ? "Pendente" : "Pago");
     const payments = Array.isArray(item.payments) ? item.payments : [];
     const review = item.needsReview === true;
-    const detail = Number(item.balance) > 0 ? `<div class="money-line"><span>Saldo calculado</span><strong>${money(item.totalDue == null ? item.balance : item.totalDue)}</strong></div>` : Number(item.received) > 0 ? `<div class="money-line"><span>Recebido</span><strong>${money(item.received)}</strong></div>` : Number(item.discounted) > 0 ? `<div class="money-line"><span>Situação</span><strong>Quitada com desconto</strong></div>` : `<div class="money-line"><span>Situação</span><strong>${/pago/i.test(label) ? "Pago · valor não detalhado" : escapeHtml(label)}</strong></div>`;
+    const detail = Number(item.balance) > 0 ? `<div class="money-line"><span>${compact ? "Total para pagar" : "Saldo calculado"}</span><strong>${money(item.totalDue == null ? item.balance : item.totalDue)}</strong></div>` : Number(item.received) > 0 ? `<div class="money-line"><span>Recebido</span><strong>${money(item.received)}</strong></div>` : Number(item.discounted) > 0 ? `<div class="money-line"><span>Situação</span><strong>Quitada com desconto</strong></div>` : `<div class="money-line"><span>Situação</span><strong>${/pago/i.test(label) ? "Pago · valor não detalhado" : escapeHtml(label)}</strong></div>`;
     return `<article class="installment-card ${compact ? "compact" : ""} ${priorityKind && priorityKind !== "clear" ? `payment-priority is-${priorityKind}` : ""}"><div class="installment-head"><div><strong>${escapeHtml(monthName(item.period))}</strong><small>Vencimento ${date(item.dueDate)}</small></div><span class="status-badge ${review ? "pending" : statusTone(label)}">${review ? "Conferir" : escapeHtml(label)}</span></div>${review ? `<p class="inline-notice small">Este período precisa de conferência pelo proprietário; os valores foram ocultados para evitar um saldo incorreto.</p>` : `<div class="money-line"><span>Aluguel</span><strong>${money(item.amount)}</strong></div>${Number(item.balance) > 0 && Number(item.received) > 0 ? `<div class="money-line"><span>Já recebido</span><strong>${money(item.received)}</strong></div>` : ""}${Number(item.discounted) > 0 ? `<div class="money-line"><span>Desconto concedido</span><strong>−${money(item.discounted)}</strong></div>` : ""}${Number(item.fine) > 0 ? `<div class="money-line charge"><span>Multa</span><strong>${money(item.fine)}</strong></div>` : ""}${Number(item.interest) > 0 ? `<div class="money-line charge"><span>Juros</span><strong>${money(item.interest)}</strong></div>` : ""}${detail}${payments.length ? `<small class="payment-count">${payments.length} ${payments.length === 1 ? "lançamento" : "lançamentos"} de pagamento</small>` : ""}`}</article>`;
   }
 
@@ -455,7 +472,7 @@
     const statusLabels = { open: "Aberta", in_progress: "Em andamento", resolved: "Concluída" };
     const categoryLabels = { hidraulica: "Hidráulica", elétrica: "Elétrica", estrutura: "Estrutura", acesso: "Acesso/portão", outro: "Outro" };
     const requestsHtml = requests.length ? requests.map(item => `<article class="maintenance-request"><div class="maintenance-request-head"><strong>${escapeHtml(item.title)}</strong><span class="status-badge ${item.status === "resolved" ? "paid" : item.status === "in_progress" ? "info" : "pending"}">${escapeHtml(statusLabels[item.status] || item.status)}</span></div><small>${escapeHtml(categoryLabels[item.category] || item.category)} · ${date(item.createdAt)}</small><p>${escapeHtml(item.description)}</p>${item.ownerMessage ? `<div class="owner-reply"><strong>Resposta do proprietário</strong><p>${escapeHtml(item.ownerMessage)}</p></div>` : ""}</article>`).join("") : `<p class="small muted">Você ainda não enviou solicitações para esta unidade.</p>`;
-    return `<div class="eyebrow">DADOS COMPARTILHADOS</div><h1>Contrato</h1><p class="muted">Resumo dos dados autorizados pelo proprietário.</p><section class="contract-card"><div class="contract-icon">▣</div><h2>${escapeHtml(view.unitName || "Unidade")}</h2><p class="muted">${escapeHtml(view.propertyName || "Empreendimento")}</p><div class="detail-list">${detailRow("Inquilino", view.tenantName)}${detailRow("Aluguel atual", money(view.rent))}${detailRow("Vencimento", view.dueDay ? `Dia ${view.dueDay}` : "Não informado")}${detailRow("Início", date(view.startDate))}${detailRow("Término", date(view.endDate))}<div class="detail-row"><span>Situação</span><strong>Contrato autorizado</strong></div></div></section><div class="privacy-note">O documento integral do contrato ainda não foi publicado pelo proprietário para o portal. Este resumo não substitui o contrato assinado.</div><h2>Solicitar manutenção</h2><p class="muted">Descreva um problema da unidade. Não envie senhas, dados bancários ou informações pessoais sensíveis.</p><form id="maintenanceRequestForm" class="maintenance-form"><label>Categoria<select name="category"><option value="outro">Outro</option><option value="hidráulica">Hidráulica</option><option value="elétrica">Elétrica</option><option value="estrutura">Estrutura</option><option value="acesso">Acesso/portão</option></select></label><label>Título<input name="title" maxlength="100" required placeholder="Ex.: Vazamento na cozinha"></label><label>Descrição<textarea name="description" maxlength="1200" rows="4" required placeholder="Conte o que aconteceu e onde"></textarea></label><button class="primary wide" type="submit">Enviar solicitação</button></form><h2>Minhas solicitações</h2>${requestsHtml}`;
+    return `<div class="eyebrow">DADOS COMPARTILHADOS</div><h1>Contrato</h1><p class="muted">Resumo dos dados autorizados pelo proprietário.</p><section class="contract-card"><div class="contract-icon">▣</div><h2>${escapeHtml(view.unitName || "Unidade")}</h2><p class="muted">${escapeHtml(view.propertyName || "Empreendimento")}</p><div class="detail-list">${detailRow("Inquilino", view.tenantName)}${detailRow("Aluguel atual", money(view.rent))}${detailRow("Vencimento", view.dueDay ? `Dia ${view.dueDay}` : "Não informado")}${detailRow("Início", date(view.startDate))}${detailRow("Término", date(view.endDate))}<div class="detail-row"><span>Situação</span><strong>Contrato autorizado</strong></div></div></section><div class="privacy-note">O documento integral do contrato ainda não foi publicado pelo proprietário para o portal. Este resumo não substitui o contrato assinado.</div><h2>Solicitar manutenção</h2><p class="muted">Descreva um problema da unidade. Não envie senhas, dados bancários ou informações pessoais sensíveis.</p><form id="maintenanceRequestForm" class="maintenance-form"><label>Categoria<select name="category"><option value="outro">Outro</option><option value="hidráulica">Hidráulica</option><option value="elétrica">Elétrica</option><option value="estrutura">Estrutura</option><option value="acesso">Acesso/portão</option></select></label><label>Título<input name="title" maxlength="100" required placeholder="Ex.: Vazamento na cozinha"></label><label>Descrição<textarea name="description" maxlength="1200" rows="4" required placeholder="Conte o que aconteceu e onde"></textarea></label><button class="primary wide" type="submit">Enviar solicitação</button></form><h2>Minhas solicitações</h2>${requestsHtml}<div class="account-footer"><span>${escapeHtml(state.user.email)}</span><button class="text-button" type="button" data-action="logout">Sair</button></div>`;
   }
 
   async function submitMaintenanceRequest(form) {
