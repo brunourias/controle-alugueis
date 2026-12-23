@@ -42,8 +42,8 @@ assert.match(tenantPortal, /showInstallHelp\(\)/, "Navegadores sem instalador na
 assert.match(tenantPortal, /Ajuda para instalar/, "Uma janela PWA genérica não deve ser identificada falsamente como Portal instalado");
 assert.doesNotMatch(tenantPortal, /installButton\.textContent = "App instalado"/, "O modo standalone pode pertencer a outro app e não confirma a instalação do portal");
 assert.match(tenantPortalIndex, /ícone Duster/, "As instruções devem explicar como abrir o link fora de um app PWA que o contenha");
-assert.match(tenantServiceWorker, /meu-aluguel-tenant-v22/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
-assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=22/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
+assert.match(tenantServiceWorker, /meu-aluguel-tenant-v23/, "Mudanças no portal devem disparar atualização da PWA do inquilino");
+assert.match(tenantPortalIndex, /manifest\.webmanifest\?v=23/, "O Chrome deve buscar a identidade atual do portal, sem reutilizar o manifesto antigo");
 assert.match(index, /manifest\.json\?v=368/, "O app administrativo deve renovar a identidade PWA em cache");
 assert.match(index, /tenant-invitations\.js\?v=20261223-1/, "O administrativo deve carregar a projeção de portal atualizada");
 assert.match(serviceWorker, /tenant-invitations\.js\?v=20261223-1/, "O cache administrativo deve incluir a projeção atualizada");
@@ -79,6 +79,7 @@ assert.match(tenantPortal, /homeButton\.addEventListener\("click"[\s\S]{0,150}re
 assert.match(tenantPortal, /showOpeningPaymentNotice = true;\s*renderPortal\(state\.tab\)/, "O aviso de pagamento deve reaparecer ao retornar ao portal");
 assert.match(tenantPortal, /function renderOpeningPaymentNotice\(/, "A abertura do portal deve exibir resumo do vencimento");
 assert.match(tenantPortal, /function renderHomePaymentCard\(/, "A Home deve apresentar a parcela em um cartão financeiro dedicado");
+assert.match(tenantPortalStyles, /\.receipt-copy\{[^}]*display:grid;gap:4px/, "Competência e data do pagamento devem ocupar linhas separadas nos recibos");
 assert.match(tenantPortal, /data-open-tab="parcelas"/, "A parcela destacada deve permitir abrir os detalhes");
 assert.match(tenantPortalStyles, /\.home-payment-card\.is-late/, "A parcela em atraso deve ter tratamento visual próprio na Home");
 assert.match(tenantPortal, /priorityKind === "late" \? "Em atraso"/, "A parcela destacada deve identificar como atrasada mesmo se o status armazenado estiver desatualizado");
